@@ -68,7 +68,11 @@ cmake -G Ninja \
   ../reactos-master
 
 # Compilar a ISO de boot
-ninja bootcd```
+ninja bootcd
+
+```text
+# Compilar a ISO de boot
+ninja bootcd
 
 ## 📋 Auditoria Técnica
 
