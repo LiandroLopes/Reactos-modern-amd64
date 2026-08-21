@@ -69,3 +69,9 @@ cmake -G Ninja \
 
 # Compilar a ISO de boot
 ninja bootcd
+
+## 📋 Auditoria Técnica
+
+A Release 3.1 passou por uma auditoria técnica do código, build, segurança AMD64 e estado dos componentes.
+
+➡️ [Ver Auditoria Técnica Final — Release 3.1](docs/reports/06-final-audit-release-3.1.md)
