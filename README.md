@@ -1,4 +1,4 @@
-# ReactOS NT 10.0 / AMD64 - Modernized Release
+[# ReactOS NT 10.0 / AMD64 - Modernized Release
 
 Repositório oficial do release técnico de modernização do núcleo e do subsistema Win32 do ReactOS para a arquitetura **AMD64 (x86_64)**, elevando a compatibilidade para os padrões do **Windows 10 / NT 10.0 (Build 19045)**.
 
@@ -75,3 +75,4 @@ ninja bootcd```
 A Release 3.1 passou por uma auditoria técnica do código, build, segurança AMD64 e estado dos componentes.
 
 ➡️ [Ver Auditoria Técnica Final — Release 3.1](docs/reports/06-final-audit-release-3.1.md)
+](https://github.com/LiandroLopes/Reactos-modern-amd64/blob/main/README.md)
