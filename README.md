@@ -1,4 +1,4 @@
-[# ReactOS NT 10.0 / AMD64 - Modernized Release
+# ReactOS NT 10.0 / AMD64 - Modernized Release
 
 Repositório oficial do release técnico de modernização do núcleo e do subsistema Win32 do ReactOS para a arquitetura **AMD64 (x86_64)**, elevando a compatibilidade para os padrões do **Windows 10 / NT 10.0 (Build 19045)**.
 
