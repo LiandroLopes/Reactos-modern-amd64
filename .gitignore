@@ -4,3 +4,9 @@ documentos-originais/
 *.7z
 *.iso
 *.tmp
+# Arquivos grandes / pacotes de distribuição
+*.zip
+*.tar.gz
+
+# Documentos Word originais
+*.docx
