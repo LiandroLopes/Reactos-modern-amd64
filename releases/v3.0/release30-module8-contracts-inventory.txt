@@ -1,0 +1,638 @@
+== exFAT/HID-I2C symbols ==
+sdk/include/ddk/fltuserstructures.h:67:  FLT_FSTYPE_EXFAT,
+sdk/include/ddk/hidclass.h:23:#ifndef __HIDCLASS_H
+sdk/include/ddk/hidclass.h:24:#define __HIDCLASS_H
+sdk/include/ddk/hidclass.h:38:DEFINE_GUID (GUID_HID_INTERFACE_HIDPARSE, \
+sdk/include/ddk/hidclass.h:101:(NTAPI *PHIDP_GETCAPS)(
+sdk/include/ddk/hidclass.h:102:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/ddk/hidclass.h:103:  _Out_ PHIDP_CAPS Capabilities);
+sdk/include/ddk/hidclass.h:119:typedef struct _HID_INTERFACE_HIDPARSE {
+sdk/include/ddk/hidclass.h:131:  PHIDP_GETCAPS  HidpGetCaps;
+sdk/include/ddk/hidclass.h:132:} HID_INTERFACE_HIDPARSE, *PHID_INTERFACE_HIDPARSE;
+sdk/include/ddk/hidclass.h:160:#endif /* __HIDCLASS_H */
+sdk/include/ddk/hidpddi.h:1:#ifndef _HIDPDDI_H
+sdk/include/ddk/hidpddi.h:2:#define _HIDPDDI_H
+sdk/include/ddk/hidpddi.h:7:typedef struct _HIDP_COLLECTION_DESC
+sdk/include/ddk/hidpddi.h:17:    PHIDP_PREPARSED_DATA PreparsedData;
+sdk/include/ddk/hidpddi.h:18:}HIDP_COLLECTION_DESC, *PHIDP_COLLECTION_DESC;
+sdk/include/ddk/hidpddi.h:20:typedef struct _HIDP_REPORT_IDS
+sdk/include/ddk/hidpddi.h:27:}HIDP_REPORT_IDS, *PHIDP_REPORT_IDS;
+sdk/include/ddk/hidpddi.h:29:typedef struct _HIDP_GETCOLDESC_DBG
+sdk/include/ddk/hidpddi.h:34:}HIDP_GETCOLDESC_DBG, *PHIDP_GETCOLDESC_DBG;
+sdk/include/ddk/hidpddi.h:36:typedef struct _HIDP_DEVICE_DESC
+sdk/include/ddk/hidpddi.h:38:    PHIDP_COLLECTION_DESC CollectionDesc;
+sdk/include/ddk/hidpddi.h:40:    PHIDP_REPORT_IDS      ReportIDs;
+sdk/include/ddk/hidpddi.h:42:    HIDP_GETCOLDESC_DBG   Dbg;
+sdk/include/ddk/hidpddi.h:43:}HIDP_DEVICE_DESC, *PHIDP_DEVICE_DESC;
+sdk/include/ddk/hidpddi.h:48:    IN PHIDP_REPORT_DESCRIPTOR ReportDesc,
+sdk/include/ddk/hidpddi.h:51:    OUT PHIDP_DEVICE_DESC DeviceDescription
+sdk/include/ddk/hidpddi.h:57:    IN PHIDP_DEVICE_DESC DeviceDescription
+sdk/include/ddk/hidpddi.h:65:    IN PHIDP_PREPARSED_DATA Ppd,
+sdk/include/ddk/hidpddi.h:72:    IN PHIDP_PREPARSED_DATA Ppd,
+sdk/include/ddk/hidpddi.h:76:#define HIDP_GETCOLDESC_SUCCESS               0x00
+sdk/include/ddk/hidpddi.h:77:#define HIDP_GETCOLDESC_RESOURCES             0x01
+sdk/include/ddk/hidpddi.h:78:#define HIDP_GETCOLDESC_BUFFER                0x02
+sdk/include/ddk/hidpddi.h:79:#define HIDP_GETCOLDESC_LINK_RESOURCES        0x03
+sdk/include/ddk/hidpddi.h:80:#define HIDP_GETCOLDESC_UNEXP_END_COL         0x04
+sdk/include/ddk/hidpddi.h:81:#define HIDP_GETCOLDESC_PREPARSE_RESOURCES    0x05
+sdk/include/ddk/hidpddi.h:82:#define HIDP_GETCOLDESC_ONE_BYTE              0x06
+sdk/include/ddk/hidpddi.h:83:#define HIDP_GETCOLDESC_TWO_BYTE              0x07
+sdk/include/ddk/hidpddi.h:84:#define HIDP_GETCOLDESC_FOUR_BYTE             0x08
+sdk/include/ddk/hidpddi.h:85:#define HIDP_GETCOLDESC_BYTE_ALLIGN           0x09
+sdk/include/ddk/hidpddi.h:86:#define HIDP_GETCOLDESC_MAIN_ITEM_NO_USAGE    0x0A
+sdk/include/ddk/hidpddi.h:87:#define HIDP_GETCOLDESC_TOP_COLLECTION_USAGE  0x0B
+sdk/include/ddk/hidpddi.h:88:#define HIDP_GETCOLDESC_PUSH_RESOURCES        0x10
+sdk/include/ddk/hidpddi.h:89:#define HIDP_GETCOLDESC_ITEM_UNKNOWN          0x12
+sdk/include/ddk/hidpddi.h:90:#define HIDP_GETCOLDESC_REPORT_ID             0x13
+sdk/include/ddk/hidpddi.h:91:#define HIDP_GETCOLDESC_BAD_REPORT_ID         0x14
+sdk/include/ddk/hidpddi.h:92:#define HIDP_GETCOLDESC_NO_REPORT_ID          0x15
+sdk/include/ddk/hidpddi.h:93:#define HIDP_GETCOLDESC_DEFAULT_ID_ERROR      0x16
+sdk/include/ddk/hidpddi.h:94:#define HIDP_GETCOLDESC_NO_DATA               0x1A
+sdk/include/ddk/hidpddi.h:95:#define HIDP_GETCOLDESC_INVALID_MAIN_ITEM     0x1B
+sdk/include/ddk/hidpddi.h:96:#define HIDP_GETCOLDESC_NO_CLOSE_DELIMITER    0x20
+sdk/include/ddk/hidpddi.h:97:#define HIDP_GETCOLDESC_NOT_VALID_DELIMITER   0x21
+sdk/include/ddk/hidpddi.h:98:#define HIDP_GETCOLDESC_MISMATCH_OC_DELIMITER 0x22
+sdk/include/ddk/hidpddi.h:99:#define HIDP_GETCOLDESC_UNSUPPORTED           0x40
+sdk/include/ddk/hidport.h:33:typedef struct _HID_DESCRIPTOR
+sdk/include/ddk/hidport.h:41:    struct _HID_DESCRIPTOR_DESC_LIST
+sdk/include/ddk/hidport.h:46:}HID_DESCRIPTOR, * PHID_DESCRIPTOR;
+sdk/include/ddk/hidport.h:50:#define HID_HID_DESCRIPTOR_TYPE             0x21
+sdk/include/ddk/hidport.h:94:#define HID_HID_DESCRIPTOR_TYPE             0x21
+sdk/include/ddk/hidsdi.h:39:BOOLEAN WINAPI HidD_GetPreparsedData( HANDLE HidDeviceObject, PHIDP_PREPARSED_DATA *PreparsedData);
+sdk/include/ddk/hidsdi.h:40:BOOLEAN WINAPI HidD_FreePreparsedData(PHIDP_PREPARSED_DATA PreparsedData);
+sdk/include/ddk/ntpoapi.h:39:  PowerSystemSleeping3,
+sdk/include/ddk/ntpoapi.h:40:  PowerSystemHibernate,
+sdk/include/ddk/usbprotocoldefs.h:58:#define HID_DESCRIPTOR                      0x21
+sdk/include/psdk/bthdef.h:546:#define SDP_ATTRIB_HID_DESCRIPTOR_LIST 0x0206
+sdk/include/psdk/devguid.h:32:DEFINE_GUID(GUID_DEVCLASS_HIDCLASS,        0x745A17A0, 0x74D3, 0x11D0, 0xB6, 0xFE, 0x00, 0xA0, 0xC9, 0x0F, 0x57, 0xDA);
+sdk/include/psdk/dpfilter.h:169:  DPFLTR_EXFAT_ID = 141,
+sdk/include/psdk/hidpi.h:23:#ifndef __HIDPI_H__
+sdk/include/psdk/hidpi.h:24:#define __HIDPI_H__
+sdk/include/psdk/hidpi.h:32:#if defined(_HIDPI_)
+sdk/include/psdk/hidpi.h:38:typedef PUCHAR PHIDP_REPORT_DESCRIPTOR;
+sdk/include/psdk/hidpi.h:39:typedef struct _HIDP_PREPARSED_DATA * PHIDP_PREPARSED_DATA;
+sdk/include/psdk/hidpi.h:41:typedef struct _HIDP_UNKNOWN_TOKEN {
+sdk/include/psdk/hidpi.h:45:} HIDP_UNKNOWN_TOKEN, *PHIDP_UNKNOWN_TOKEN;
+sdk/include/psdk/hidpi.h:47:typedef enum _HIDP_KEYBOARD_DIRECTION {
+sdk/include/psdk/hidpi.h:50:} HIDP_KEYBOARD_DIRECTION;
+sdk/include/psdk/hidpi.h:52:typedef struct _HIDP_KEYBOARD_MODIFIER_STATE {
+sdk/include/psdk/hidpi.h:70:} HIDP_KEYBOARD_MODIFIER_STATE, *PHIDP_KEYBOARD_MODIFIER_STATE;
+sdk/include/psdk/hidpi.h:73:(NTAPI *PHIDP_INSERT_SCANCODES)(
+sdk/include/psdk/hidpi.h:103:  _In_ HIDP_KEYBOARD_DIRECTION KeyAction,
+sdk/include/psdk/hidpi.h:104:  _Inout_ PHIDP_KEYBOARD_MODIFIER_STATE ModifierState,
+sdk/include/psdk/hidpi.h:105:  _In_ PHIDP_INSERT_SCANCODES InsertCodesProcedure,
+sdk/include/psdk/hidpi.h:115:  _In_ HIDP_KEYBOARD_DIRECTION KeyAction,
+sdk/include/psdk/hidpi.h:116:  _Inout_ PHIDP_KEYBOARD_MODIFIER_STATE ModifierState,
+sdk/include/psdk/hidpi.h:117:  _In_ PHIDP_INSERT_SCANCODES InsertCodesProcedure,
+sdk/include/psdk/hidpi.h:120:typedef struct _HIDP_BUTTON_CAPS {
+sdk/include/psdk/hidpi.h:147:} HIDP_BUTTON_CAPS, *PHIDP_BUTTON_CAPS;
+sdk/include/psdk/hidpi.h:149:typedef struct _HIDP_CAPS {
+sdk/include/psdk/hidpi.h:166:} HIDP_CAPS, *PHIDP_CAPS;
+sdk/include/psdk/hidpi.h:168:typedef struct _HIDP_DATA {
+sdk/include/psdk/hidpi.h:175:} HIDP_DATA, *PHIDP_DATA;
+sdk/include/psdk/hidpi.h:177:typedef struct _HIDP_EXTENDED_ATTRIBUTES {
+sdk/include/psdk/hidpi.h:180:  PHIDP_UNKNOWN_TOKEN  GlobalUnknowns;
+sdk/include/psdk/hidpi.h:182:} HIDP_EXTENDED_ATTRIBUTES, *PHIDP_EXTENDED_ATTRIBUTES;
+sdk/include/psdk/hidpi.h:184:#define HIDP_LINK_COLLECTION_ROOT         ((USHORT) -1)
+sdk/include/psdk/hidpi.h:185:#define HIDP_LINK_COLLECTION_UNSPECIFIED  ((USHORT) 0)
+sdk/include/psdk/hidpi.h:187:typedef struct _HIDP_LINK_COLLECTION_NODE {
+sdk/include/psdk/hidpi.h:198:} HIDP_LINK_COLLECTION_NODE, *PHIDP_LINK_COLLECTION_NODE;
+sdk/include/psdk/hidpi.h:200:typedef struct _HIDP_VALUE_CAPS {
+sdk/include/psdk/hidpi.h:235:} HIDP_VALUE_CAPS, *PHIDP_VALUE_CAPS;
+sdk/include/psdk/hidpi.h:237:typedef enum _HIDP_REPORT_TYPE {
+sdk/include/psdk/hidpi.h:241:} HIDP_REPORT_TYPE;
+sdk/include/psdk/hidpi.h:245:#define HIDP_ERROR_CODES(SEV, CODE) \
+sdk/include/psdk/hidpi.h:248:#define HIDP_STATUS_SUCCESS                 (HIDP_ERROR_CODES(0x0, 0))
+sdk/include/psdk/hidpi.h:249:#define HIDP_STATUS_NULL                    (HIDP_ERROR_CODES(0x8, 1))
+sdk/include/psdk/hidpi.h:250:#define HIDP_STATUS_INVALID_PREPARSED_DATA  (HIDP_ERROR_CODES(0xC, 1))
+sdk/include/psdk/hidpi.h:251:#define HIDP_STATUS_INVALID_REPORT_TYPE     (HIDP_ERROR_CODES(0xC, 2))
+sdk/include/psdk/hidpi.h:252:#define HIDP_STATUS_INVALID_REPORT_LENGTH   (HIDP_ERROR_CODES(0xC, 3))
+sdk/include/psdk/hidpi.h:253:#define HIDP_STATUS_USAGE_NOT_FOUND         (HIDP_ERROR_CODES(0xC, 4))
+sdk/include/psdk/hidpi.h:254:#define HIDP_STATUS_VALUE_OUT_OF_RANGE      (HIDP_ERROR_CODES(0xC, 5))
+sdk/include/psdk/hidpi.h:255:#define HIDP_STATUS_BAD_LOG_PHY_VALUES      (HIDP_ERROR_CODES(0xC, 6))
+sdk/include/psdk/hidpi.h:256:#define HIDP_STATUS_BUFFER_TOO_SMALL        (HIDP_ERROR_CODES(0xC, 7))
+sdk/include/psdk/hidpi.h:257:#define HIDP_STATUS_INTERNAL_ERROR          (HIDP_ERROR_CODES(0xC, 8))
+sdk/include/psdk/hidpi.h:258:#define HIDP_STATUS_I8042_TRANS_UNKNOWN     (HIDP_ERROR_CODES(0xC, 9))
+sdk/include/psdk/hidpi.h:259:#define HIDP_STATUS_INCOMPATIBLE_REPORT_ID  (HIDP_ERROR_CODES(0xC, 0xA))
+sdk/include/psdk/hidpi.h:260:#define HIDP_STATUS_NOT_VALUE_ARRAY         (HIDP_ERROR_CODES(0xC, 0xB))
+sdk/include/psdk/hidpi.h:261:#define HIDP_STATUS_IS_VALUE_ARRAY          (HIDP_ERROR_CODES(0xC, 0xC))
+sdk/include/psdk/hidpi.h:262:#define HIDP_STATUS_DATA_INDEX_NOT_FOUND    (HIDP_ERROR_CODES(0xC, 0xD))
+sdk/include/psdk/hidpi.h:263:#define HIDP_STATUS_DATA_INDEX_OUT_OF_RANGE (HIDP_ERROR_CODES(0xC, 0xE))
+sdk/include/psdk/hidpi.h:264:#define HIDP_STATUS_BUTTON_NOT_PRESSED      (HIDP_ERROR_CODES(0xC, 0xF))
+sdk/include/psdk/hidpi.h:265:#define HIDP_STATUS_REPORT_DOES_NOT_EXIST   (HIDP_ERROR_CODES(0xC, 0x10))
+sdk/include/psdk/hidpi.h:266:#define HIDP_STATUS_NOT_IMPLEMENTED         (HIDP_ERROR_CODES(0xC, 0x20))
+sdk/include/psdk/hidpi.h:267:#define HIDP_STATUS_I8242_TRANS_UNKNOWN     HIDP_STATUS_I8042_TRANS_UNKNOWN
+sdk/include/psdk/hidpi.h:270:#if !defined(_HIDPI_NO_FUNCTION_MACROS_)
+sdk/include/psdk/hidpi.h:274: *   IN HIDP_REPORT_TYPE  ReportType,
+sdk/include/psdk/hidpi.h:275: *   OUT PHIDP_BUTTON_CAPS  ButtonCaps,
+sdk/include/psdk/hidpi.h:277: *   IN PHIDP_PREPARSED_DATA  PreparsedData);
+sdk/include/psdk/hidpi.h:285: *   IN HIDP_REPORT_TYPE  ReportType,
+sdk/include/psdk/hidpi.h:290: *   IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/include/psdk/hidpi.h:304: *   IN HIDP_REPORT_TYPE  ReportType,
+sdk/include/psdk/hidpi.h:308: *   IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/include/psdk/hidpi.h:315:#endif /* _HIDPI_NO_FUNCTION_MACROS_ */
+sdk/include/psdk/hidpi.h:323:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:324:  _Out_ PHIDP_CAPS Capabilities);
+sdk/include/psdk/hidpi.h:332:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:333:  _Out_writes_to_(*DataLength, *DataLength) PHIDP_DATA DataList,
+sdk/include/psdk/hidpi.h:335:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:345:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:347:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:348:  _Out_writes_to_(*LengthAttributes, *LengthAttributes) PHIDP_EXTENDED_ATTRIBUTES Attributes,
+sdk/include/psdk/hidpi.h:357:  _Out_ PHIDP_LINK_COLLECTION_NODE LinkCollectionNodes,
+sdk/include/psdk/hidpi.h:359:  _In_ PHIDP_PREPARSED_DATA PreparsedData);
+sdk/include/psdk/hidpi.h:366:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:371:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:381:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:385:  _Out_ PHIDP_BUTTON_CAPS ButtonCaps,
+sdk/include/psdk/hidpi.h:387:  _In_ PHIDP_PREPARSED_DATA PreparsedData);
+sdk/include/psdk/hidpi.h:395:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:399:  _Out_ PHIDP_VALUE_CAPS ValueCaps,
+sdk/include/psdk/hidpi.h:401:  _In_ PHIDP_PREPARSED_DATA PreparsedData);
+sdk/include/psdk/hidpi.h:408:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:413:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:423:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:427:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:436:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:441:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:450:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:456:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:460:#if !defined(_HIDPI_NO_FUNCTION_MACROS_)
+sdk/include/psdk/hidpi.h:465: *   IN HIDP_REPORT_TYPE  ReportType,
+sdk/include/psdk/hidpi.h:466: *   OUT PHIDP_VALUE_CAPS  ValueCaps,
+sdk/include/psdk/hidpi.h:468: *   IN PHIDP_PREPARSED_DATA  PreparsedData);
+sdk/include/psdk/hidpi.h:473:#endif /* _HIDPI_NO_FUNCTION_MACROS_ */
+sdk/include/psdk/hidpi.h:481:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:483:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:487:#if !defined(_HIDPI_NO_FUNCTION_MACROS_)
+sdk/include/psdk/hidpi.h:497:#endif /* _HIDPI_NO_FUNCTION_MACROS_ */
+sdk/include/psdk/hidpi.h:504:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:505:  _In_ PHIDP_PREPARSED_DATA PreparsedData);
+sdk/include/psdk/hidpi.h:512:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:514:  _In_ PHIDP_PREPARSED_DATA PreparsedData);
+sdk/include/psdk/hidpi.h:516:#if !defined(_HIDPI_NO_FUNCTION_MACROS_)
+sdk/include/psdk/hidpi.h:521: *   IN HIDP_REPORT_TYPE  ReportType,
+sdk/include/psdk/hidpi.h:526: *   IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/include/psdk/hidpi.h:533:#endif /* _HIDPI_NO_FUNCTION_MACROS_ */
+sdk/include/psdk/hidpi.h:540:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:541:  _Inout_updates_to_(*DataLength, *DataLength) PHIDP_DATA DataList,
+sdk/include/psdk/hidpi.h:543:  _In_ PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/include/psdk/hidpi.h:552:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:557:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:566:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:571:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:580:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:585:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:594:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:600:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:604:#if !defined(_HIDPI_NO_FUNCTION_MACROS_)
+sdk/include/psdk/hidpi.h:609: *   IN HIDP_REPORT_TYPE  ReportType,
+sdk/include/psdk/hidpi.h:614: *   IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/include/psdk/hidpi.h:621:#endif /* _HIDPI_NO_FUNCTION_MACROS_ */
+sdk/include/psdk/hidpi.h:628:  _In_ HIDP_REPORT_TYPE ReportType,
+sdk/include/psdk/hidpi.h:633:  _In_ PHIDP_PREPARSED_DATA PreparsedData,
+sdk/include/psdk/hidpi.h:665:#endif /* __HIDPI_H__ */
+sdk/include/psdk/usbuser.h:206:  WdmUsbPowerSystemSleeping3,
+sdk/include/psdk/usbuser.h:207:  WdmUsbPowerSystemHibernate,
+sdk/include/psdk/winioctl.h:857:#define FILESYSTEM_STATISTICS_TYPE_EXFAT    3
+sdk/include/psdk/winioctl.h:871:typedef struct _EXFAT_STATISTICS {
+sdk/include/psdk/winioctl.h:881:} EXFAT_STATISTICS, *PEXFAT_STATISTICS;
+sdk/include/xdk/iotypes.h:7068:#define FILESYSTEM_STATISTICS_TYPE_EXFAT    3
+sdk/include/xdk/iotypes.h:7082:typedef struct _EXFAT_STATISTICS {
+sdk/include/xdk/iotypes.h:7092:} EXFAT_STATISTICS, *PEXFAT_STATISTICS;
+sdk/include/xdk/potypes.h:22:  PowerSystemSleeping3,
+sdk/include/xdk/potypes.h:23:  PowerSystemHibernate,
+sdk/include/xdk/winnt_old.h:4105:  PowerSystemSleeping3,
+sdk/include/xdk/winnt_old.h:4106:  PowerSystemHibernate,
+sdk/lib/drivers/hidparser/api.c:81:        return HIDP_STATUS_USAGE_NOT_FOUND;
+sdk/lib/drivers/hidparser/api.c:89:    return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/api.c:259:    OUT PHIDP_VALUE_CAPS  ValueCaps,
+sdk/lib/drivers/hidparser/api.c:277:        return HIDP_STATUS_REPORT_DOES_NOT_EXIST;
+sdk/lib/drivers/hidparser/api.c:298:                ZeroFunction(&ValueCaps[ItemCount], sizeof(HIDP_VALUE_CAPS));
+sdk/lib/drivers/hidparser/api.c:333:        return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/api.c:339:    return HIDP_STATUS_USAGE_NOT_FOUND;
+sdk/lib/drivers/hidparser/api.c:370:        return HIDP_STATUS_REPORT_DOES_NOT_EXIST;
+sdk/lib/drivers/hidparser/api.c:378:        return HIDP_STATUS_INVALID_REPORT_LENGTH;
+sdk/lib/drivers/hidparser/api.c:493:        return HIDP_STATUS_BUFFER_TOO_SMALL;
+sdk/lib/drivers/hidparser/api.c:520:    return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/api.c:574:        return HIDP_STATUS_REPORT_DOES_NOT_EXIST;
+sdk/lib/drivers/hidparser/api.c:582:        return HIDP_STATUS_INVALID_REPORT_LENGTH;
+sdk/lib/drivers/hidparser/api.c:634:        return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/api.c:640:    return HIDP_STATUS_USAGE_NOT_FOUND;
+sdk/lib/drivers/hidparser/api.c:670:        return HIDP_STATUS_REPORT_DOES_NOT_EXIST;
+sdk/lib/drivers/hidparser/api.c:678:        return HIDP_STATUS_INVALID_REPORT_LENGTH;
+sdk/lib/drivers/hidparser/api.c:741:            return HIDP_STATUS_BAD_LOG_PHY_VALUES;
+sdk/lib/drivers/hidparser/api.c:748:        return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/api.c:754:    return HIDP_STATUS_USAGE_NOT_FOUND;
+sdk/lib/drivers/hidparser/api.c:804:    IN HIDP_KEYBOARD_DIRECTION KeyAction,
+sdk/lib/drivers/hidparser/api.c:805:    IN PHIDP_INSERT_SCANCODES InsertCodesProcedure,
+sdk/lib/drivers/hidparser/api.c:853:    IN HIDP_KEYBOARD_DIRECTION  KeyAction,
+sdk/lib/drivers/hidparser/api.c:854:    IN OUT PHIDP_KEYBOARD_MODIFIER_STATE  ModifierState,
+sdk/lib/drivers/hidparser/api.c:855:    IN PHIDP_INSERT_SCANCODES  InsertCodesProcedure,
+sdk/lib/drivers/hidparser/api.c:872:        return HIDP_STATUS_I8042_TRANS_UNKNOWN;
+sdk/lib/drivers/hidparser/api.c:909:    return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/api.c:915:    IN HIDP_KEYBOARD_DIRECTION  KeyAction,
+sdk/lib/drivers/hidparser/api.c:916:    IN OUT PHIDP_KEYBOARD_MODIFIER_STATE  ModifierState,
+sdk/lib/drivers/hidparser/api.c:917:    IN PHIDP_INSERT_SCANCODES  InsertCodesProcedure,
+sdk/lib/drivers/hidparser/api.c:932:        return HIDP_STATUS_I8042_TRANS_UNKNOWN;
+sdk/lib/drivers/hidparser/api.c:951:    return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/context.c:216:    return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/hidp.c:1:#define _HIDPI_
+sdk/lib/drivers/hidparser/hidp.c:2:#define _HIDPI_NO_FUNCTION_MACROS_
+sdk/lib/drivers/hidparser/hidp.c:14:    IN PHIDP_DEVICE_DESC   DeviceDescription)
+sdk/lib/drivers/hidparser/hidp.c:27:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:28:    OUT PHIDP_CAPS  Capabilities)
+sdk/lib/drivers/hidparser/hidp.c:46:    case HIDP_STATUS_INTERNAL_ERROR:
+sdk/lib/drivers/hidparser/hidp.c:48:    case HIDP_STATUS_INVALID_REPORT_TYPE:
+sdk/lib/drivers/hidparser/hidp.c:49:        return HIDP_STATUS_INVALID_REPORT_TYPE;
+sdk/lib/drivers/hidparser/hidp.c:50:    case HIDP_STATUS_BUFFER_TOO_SMALL:
+sdk/lib/drivers/hidparser/hidp.c:52:    case HIDP_STATUS_USAGE_NOT_FOUND:
+sdk/lib/drivers/hidparser/hidp.c:62:    IN PHIDP_REPORT_DESCRIPTOR ReportDesc,
+sdk/lib/drivers/hidparser/hidp.c:65:    OUT PHIDP_DEVICE_DESC DeviceDescription)
+sdk/lib/drivers/hidparser/hidp.c:80:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:82:    IN PHIDP_PREPARSED_DATA  PreparsedData)
+sdk/lib/drivers/hidparser/hidp.c:99:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:103:    OUT PHIDP_VALUE_CAPS  ValueCaps,
+sdk/lib/drivers/hidparser/hidp.c:105:    IN PHIDP_PREPARSED_DATA  PreparsedData)
+sdk/lib/drivers/hidparser/hidp.c:122:    IN HIDP_REPORT_TYPE ReportType,
+sdk/lib/drivers/hidparser/hidp.c:127:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:162:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:166:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:190:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:195:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:214:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:219:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:241:    IN HIDP_KEYBOARD_DIRECTION  KeyAction,
+sdk/lib/drivers/hidparser/hidp.c:242:    IN OUT PHIDP_KEYBOARD_MODIFIER_STATE  ModifierState,
+sdk/lib/drivers/hidparser/hidp.c:243:    IN PHIDP_INSERT_SCANCODES  InsertCodesProcedure,
+sdk/lib/drivers/hidparser/hidp.c:256:    HIDP_REPORT_TYPE ReportType,
+sdk/lib/drivers/hidparser/hidp.c:257:    PHIDP_BUTTON_CAPS ButtonCaps,
+sdk/lib/drivers/hidparser/hidp.c:259:    PHIDP_PREPARSED_DATA PreparsedData)
+sdk/lib/drivers/hidparser/hidp.c:268:    IN HIDP_REPORT_TYPE ReportType,
+sdk/lib/drivers/hidparser/hidp.c:272:    OUT PHIDP_BUTTON_CAPS ButtonCaps,
+sdk/lib/drivers/hidparser/hidp.c:274:    IN PHIDP_PREPARSED_DATA  PreparsedData)
+sdk/lib/drivers/hidparser/hidp.c:285:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:286:    OUT PHIDP_DATA  DataList,
+sdk/lib/drivers/hidparser/hidp.c:288:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:301:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:303:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:304:    OUT PHIDP_EXTENDED_ATTRIBUTES  Attributes,
+sdk/lib/drivers/hidparser/hidp.c:316:    OUT PHIDP_LINK_COLLECTION_NODE  LinkCollectionNodes,
+sdk/lib/drivers/hidparser/hidp.c:318:    IN PHIDP_PREPARSED_DATA  PreparsedData)
+sdk/lib/drivers/hidparser/hidp.c:330:    IN PHIDP_PREPARSED_DATA Ppd,
+sdk/lib/drivers/hidparser/hidp.c:341:    IN PHIDP_PREPARSED_DATA Ppd,
+sdk/lib/drivers/hidparser/hidp.c:353:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:359:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:373:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:378:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:393:    IN HIDP_KEYBOARD_DIRECTION  KeyAction,
+sdk/lib/drivers/hidparser/hidp.c:394:    IN OUT PHIDP_KEYBOARD_MODIFIER_STATE  ModifierState,
+sdk/lib/drivers/hidparser/hidp.c:395:    IN PHIDP_INSERT_SCANCODES  InsertCodesProcedure,
+sdk/lib/drivers/hidparser/hidp.c:407:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:412:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:425:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:431:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:444:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:449:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:462:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:467:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:480:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:481:    IN PHIDP_DATA  DataList,
+sdk/lib/drivers/hidparser/hidp.c:483:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:496:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:497:    IN PHIDP_PREPARSED_DATA  PreparsedData)
+sdk/lib/drivers/hidparser/hidp.c:508:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidp.c:510:    IN PHIDP_PREPARSED_DATA  PreparsedData,
+sdk/lib/drivers/hidparser/hidp.c:525:    HIDP_REPORT_TYPE ReportType,
+sdk/lib/drivers/hidparser/hidp.c:526:    PHIDP_VALUE_CAPS ValueCaps,
+sdk/lib/drivers/hidparser/hidp.c:528:    PHIDP_PREPARSED_DATA PreparsedData)
+sdk/lib/drivers/hidparser/hidp.c:532:                                     HIDP_LINK_COLLECTION_UNSPECIFIED,
+sdk/lib/drivers/hidparser/hidparser.c:19:    IN PHIDP_REPORT_DESCRIPTOR ReportDesc,
+sdk/lib/drivers/hidparser/hidparser.c:22:    OUT PHIDP_DEVICE_DESC DeviceDescription)
+sdk/lib/drivers/hidparser/hidparser.c:33:    if (ParserStatus != HIDP_STATUS_SUCCESS)
+sdk/lib/drivers/hidparser/hidparser.c:38:        DebugFunction("[HIDPARSER] Failed to parse report descriptor with %x\n", ParserStatus);
+sdk/lib/drivers/hidparser/hidparser.c:58:    ZeroFunction(DeviceDescription, sizeof(HIDP_DEVICE_DESC));
+sdk/lib/drivers/hidparser/hidparser.c:63:    DeviceDescription->CollectionDesc = (PHIDP_COLLECTION_DESC)AllocFunction(sizeof(HIDP_COLLECTION_DESC) * CollectionCount);
+sdk/lib/drivers/hidparser/hidparser.c:75:    DeviceDescription->ReportIDs = (PHIDP_REPORT_IDS)AllocFunction(sizeof(HIDP_REPORT_IDS) * CollectionCount);
+sdk/lib/drivers/hidparser/hidparser.c:92:        if (ParserStatus != HIDP_STATUS_SUCCESS)
+sdk/lib/drivers/hidparser/hidparser.c:126:        if (ParserStatus != HIDP_STATUS_SUCCESS)
+sdk/lib/drivers/hidparser/hidparser.c:164:    IN PHIDP_DEVICE_DESC   DeviceDescription)
+sdk/lib/drivers/hidparser/hidparser.c:195:    OUT PHIDP_CAPS  Capabilities)
+sdk/lib/drivers/hidparser/hidparser.c:200:    ZeroFunction(Capabilities, sizeof(HIDP_CAPS));
+sdk/lib/drivers/hidparser/hidparser.c:247:    return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/hidparser.c:255:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:311:    IN HIDP_REPORT_TYPE ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:312:    IN PHIDP_BUTTON_CAPS ButtonCaps,
+sdk/lib/drivers/hidparser/hidparser.c:315:    return HidParser_GetSpecificButtonCaps(CollectionContext, ReportType, HID_USAGE_PAGE_UNDEFINED, HIDP_LINK_COLLECTION_UNSPECIFIED, HID_USAGE_PAGE_UNDEFINED, ButtonCaps, (PULONG)ButtonCapsLength);
+sdk/lib/drivers/hidparser/hidparser.c:323:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:327:    OUT PHIDP_VALUE_CAPS  ValueCaps,
+sdk/lib/drivers/hidparser/hidparser.c:335:    ASSERT(LinkCollection == HIDP_LINK_COLLECTION_UNSPECIFIED);
+sdk/lib/drivers/hidparser/hidparser.c:363:        return HIDP_STATUS_INVALID_REPORT_TYPE;
+sdk/lib/drivers/hidparser/hidparser.c:498:    return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/hidparser.c:506:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:519:    ASSERT(LinkCollection == HIDP_LINK_COLLECTION_UNSPECIFIED);
+sdk/lib/drivers/hidparser/hidparser.c:547:        return HIDP_STATUS_INVALID_REPORT_TYPE;
+sdk/lib/drivers/hidparser/hidparser.c:561:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:574:    ASSERT(LinkCollection == HIDP_LINK_COLLECTION_UNSPECIFIED);
+sdk/lib/drivers/hidparser/hidparser.c:602:        return HIDP_STATUS_INVALID_REPORT_TYPE;
+sdk/lib/drivers/hidparser/hidparser.c:617:   IN HIDP_KEYBOARD_DIRECTION  KeyAction,
+sdk/lib/drivers/hidparser/hidparser.c:618:   IN OUT PHIDP_KEYBOARD_MODIFIER_STATE  ModifierState,
+sdk/lib/drivers/hidparser/hidparser.c:619:   IN PHIDP_INSERT_SCANCODES  InsertCodesProcedure,
+sdk/lib/drivers/hidparser/hidparser.c:623:    NTSTATUS Status = HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/hidparser.c:649:            return HIDP_STATUS_I8042_TRANS_UNKNOWN;
+sdk/lib/drivers/hidparser/hidparser.c:655:        if (Status != HIDP_STATUS_SUCCESS)
+sdk/lib/drivers/hidparser/hidparser.c:676:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:812:    return HIDP_STATUS_SUCCESS;
+sdk/lib/drivers/hidparser/hidparser.c:820:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:824:    OUT PHIDP_BUTTON_CAPS  ButtonCaps,
+sdk/lib/drivers/hidparser/hidparser.c:838:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:839:    OUT PHIDP_DATA  DataList,
+sdk/lib/drivers/hidparser/hidparser.c:854:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:856:    OUT PHIDP_EXTENDED_ATTRIBUTES  Attributes,
+sdk/lib/drivers/hidparser/hidparser.c:869:    OUT PHIDP_LINK_COLLECTION_NODE  LinkCollectionNodes,
+sdk/lib/drivers/hidparser/hidparser.c:882:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:895:    ASSERT(LinkCollection == HIDP_LINK_COLLECTION_UNSPECIFIED);
+sdk/lib/drivers/hidparser/hidparser.c:923:        return HIDP_STATUS_INVALID_REPORT_TYPE;
+sdk/lib/drivers/hidparser/hidparser.c:961:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:980:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:999:  IN HIDP_KEYBOARD_DIRECTION  KeyAction,
+sdk/lib/drivers/hidparser/hidparser.c:1000:  IN OUT PHIDP_KEYBOARD_MODIFIER_STATE  ModifierState,
+sdk/lib/drivers/hidparser/hidparser.c:1001:  IN PHIDP_INSERT_SCANCODES  InsertCodesProcedure,
+sdk/lib/drivers/hidparser/hidparser.c:1014:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:1032:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:1051:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:1069:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:1087:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:1088:    IN PHIDP_DATA  DataList,
+sdk/lib/drivers/hidparser/hidparser.c:1103:    IN HIDP_REPORT_TYPE  ReportType)
+sdk/lib/drivers/hidparser/hidparser.c:1115:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:1132:    HIDP_REPORT_TYPE ReportType,
+sdk/lib/drivers/hidparser/hidparser.c:1133:    PHIDP_VALUE_CAPS ValueCaps,
+sdk/lib/drivers/hidparser/hidparser.h:16:    IN PHIDP_REPORT_DESCRIPTOR ReportDesc,
+sdk/lib/drivers/hidparser/hidparser.h:19:    OUT PHIDP_DEVICE_DESC DeviceDescription);
+sdk/lib/drivers/hidparser/hidparser.h:24:    IN PHIDP_DEVICE_DESC DeviceDescription);
+sdk/lib/drivers/hidparser/hidparser.h:31:    OUT PHIDP_CAPS  Capabilities);
+sdk/lib/drivers/hidparser/hidparser.h:38:    IN HIDP_REPORT_TYPE ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:42:    OUT PHIDP_VALUE_CAPS ValueCaps,
+sdk/lib/drivers/hidparser/hidparser.h:51:    HIDP_REPORT_TYPE ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:52:    PHIDP_BUTTON_CAPS ButtonCaps,
+sdk/lib/drivers/hidparser/hidparser.h:60:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:64:    OUT PHIDP_BUTTON_CAPS  ButtonCaps,
+sdk/lib/drivers/hidparser/hidparser.h:72:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:86:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:87:    OUT PHIDP_DATA  DataList,
+sdk/lib/drivers/hidparser/hidparser.h:97:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:99:    OUT PHIDP_EXTENDED_ATTRIBUTES  Attributes,
+sdk/lib/drivers/hidparser/hidparser.h:107:    OUT PHIDP_LINK_COLLECTION_NODE  LinkCollectionNodes,
+sdk/lib/drivers/hidparser/hidparser.h:116:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:140:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:148:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:161:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:188:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:213:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:227:  IN HIDP_KEYBOARD_DIRECTION  KeyAction,
+sdk/lib/drivers/hidparser/hidparser.h:228:  IN OUT PHIDP_KEYBOARD_MODIFIER_STATE  ModifierState,
+sdk/lib/drivers/hidparser/hidparser.h:229:  IN PHIDP_INSERT_SCANCODES  InsertCodesProcedure,
+sdk/lib/drivers/hidparser/hidparser.h:238:   IN HIDP_KEYBOARD_DIRECTION  KeyAction,
+sdk/lib/drivers/hidparser/hidparser.h:239:   IN OUT PHIDP_KEYBOARD_MODIFIER_STATE  ModifierState,
+sdk/lib/drivers/hidparser/hidparser.h:240:   IN PHIDP_INSERT_SCANCODES  InsertCodesProcedure,
+sdk/lib/drivers/hidparser/hidparser.h:248:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:261:    IN HIDP_REPORT_TYPE  ReportType,
+sdk/lib/drivers/hidparser/hidparser.h:275:    IN HIDP_REPORT_TYPE  ReportType,
+== filesystem build ==
+
+add_subdirectory(btrfs)
+add_subdirectory(cdfs)
+add_subdirectory(ext2)
+add_subdirectory(fastfat)
+add_subdirectory(fs_rec)
+add_subdirectory(msfs)
+add_subdirectory(mup)
+add_subdirectory(nfs)
+add_subdirectory(npfs)
+add_subdirectory(ntfs)
+add_subdirectory(udfs)
+add_subdirectory(vfatfs)
+== power headers ==
+sdk/include/asm/ks386.template.h:622:OFFSET(KPCR_PRCB_POWER_STATE_IDLE_FUNCTION, KIPCR, PrcbData.PowerState.IdleFunction),
+sdk/include/ddk/classpnp.h:878:  DEVICE_POWER_STATE DevicePowerState;
+sdk/include/ddk/d3dkmthk.h:5940:    DEVICE_POWER_STATE NewGrfxPowerState,
+sdk/include/ddk/d3dkmthk.h:6013:    DEVICE_POWER_STATE InitialGrfxPowerState;
+sdk/include/ddk/ndis.h:62:typedef enum _NET_DEVICE_POWER_STATE {
+sdk/include/ddk/ndis.h:69:} NET_DEVICE_POWER_STATE, *PNET_DEVICE_POWER_STATE;
+sdk/include/ddk/ndis.h:525:#define NDIS_STATUS_LOW_POWER_STATE             ((NDIS_STATUS)STATUS_NDIS_LOW_POWER_STATE)
+sdk/include/ddk/ndis.h:528:#define NDIS_STATUS_DOT11_POWER_STATE_INVALID   ((NDIS_STATUS)STATUS_NDIS_DOT11_POWER_STATE_INVALID)
+sdk/include/ddk/ndis.h:2612:  DEVICE_POWER_STATE  CurrentDevicePowerState;
+sdk/include/ddk/ndis.h:2614:  SYSTEM_POWER_STATE  WaitWakeSystemState;
+sdk/include/ddk/netpnp.h:5:typedef enum _NET_DEVICE_POWER_STATE {
+sdk/include/ddk/netpnp.h:12:} NET_DEVICE_POWER_STATE, *PNET_DEVICE_POWER_STATE;
+sdk/include/ddk/ntpoapi.h:34:typedef enum _SYSTEM_POWER_STATE {
+sdk/include/ddk/ntpoapi.h:43:} SYSTEM_POWER_STATE, *PSYSTEM_POWER_STATE;
+sdk/include/ddk/ntpoapi.h:47:typedef enum _DEVICE_POWER_STATE {
+sdk/include/ddk/ntpoapi.h:54:} DEVICE_POWER_STATE, *PDEVICE_POWER_STATE;
+sdk/include/ddk/ntpoapi.h:56:typedef union _POWER_STATE {
+sdk/include/ddk/ntpoapi.h:57:  SYSTEM_POWER_STATE SystemState;
+sdk/include/ddk/ntpoapi.h:58:  DEVICE_POWER_STATE DeviceState;
+sdk/include/ddk/ntpoapi.h:59:} POWER_STATE, *PPOWER_STATE;
+sdk/include/ddk/ntpoapi.h:61:typedef enum _POWER_STATE_TYPE {
+sdk/include/ddk/ntpoapi.h:64:} POWER_STATE_TYPE, *PPOWER_STATE_TYPE;
+sdk/include/ddk/ntpoapi.h:182:typedef enum _POWER_STATE_HANDLER_TYPE {
+sdk/include/ddk/ntpoapi.h:191:} POWER_STATE_HANDLER_TYPE, *PPOWER_STATE_HANDLER_TYPE;
+sdk/include/ddk/ntpoapi.h:209:typedef struct _POWER_STATE_HANDLER {
+sdk/include/ddk/ntpoapi.h:210:  POWER_STATE_HANDLER_TYPE Type;
+sdk/include/ddk/ntpoapi.h:215:} POWER_STATE_HANDLER, *PPOWER_STATE_HANDLER;
+sdk/include/ddk/ntpoapi.h:221:  _In_ POWER_STATE_HANDLER_TYPE State,
+sdk/include/ddk/ntpoapi.h:225:typedef struct _POWER_STATE_NOTIFY_HANDLER {
+sdk/include/ddk/ntpoapi.h:228:} POWER_STATE_NOTIFY_HANDLER, *PPOWER_STATE_NOTIFY_HANDLER;
+sdk/include/ddk/ntpoapi.h:303:  _In_ SYSTEM_POWER_STATE MinSystemState,
+sdk/include/ddk/ntpoapi.h:314:  _In_ SYSTEM_POWER_STATE MinSystemState,
+sdk/include/ddk/ntpoapi.h:324:  _Out_ DEVICE_POWER_STATE *State);
+sdk/include/ddk/ntpoapi.h:377:  SYSTEM_POWER_STATE AcOnLineWake;
+sdk/include/ddk/ntpoapi.h:378:  SYSTEM_POWER_STATE SoftLidWake;
+sdk/include/ddk/ntpoapi.h:379:  SYSTEM_POWER_STATE RtcWake;
+sdk/include/ddk/ntpoapi.h:380:  SYSTEM_POWER_STATE MinDeviceWakeState;
+sdk/include/ddk/ntpoapi.h:381:  SYSTEM_POWER_STATE DefaultLowLatencyWake;
+sdk/include/ddk/portcls.h:2019:        IN POWER_STATE NewState) PURE;
+sdk/include/ddk/portcls.h:2022:        IN POWER_STATE NewStateQuery) PURE;
+sdk/include/ddk/portcls.h:2030:    (   IN      POWER_STATE     NewState                  \
+sdk/include/ddk/portcls.h:2033:    (   IN      POWER_STATE     NewStateQuery             \
+sdk/include/ddk/portcls.h:2056:        IN POWER_STATE PowerState)PURE;
+sdk/include/ddk/portcls.h:2063:    (   IN  POWER_STATE     PowerState\
+sdk/include/ddk/portcls.h:2430:  IN DEVICE_POWER_STATE RequestedNewState);
+sdk/include/ddk/srb.h:355:typedef enum _STOR_DEVICE_POWER_STATE {
+sdk/include/ddk/srb.h:362:} STOR_DEVICE_POWER_STATE, *PSTOR_DEVICE_POWER_STATE;
+sdk/include/ddk/srb.h:383:  STOR_DEVICE_POWER_STATE DevicePowerState;
+sdk/include/ddk/srb.h:556:#define SRBEX_DATA_POWER_LENGTH ((4 * sizeof(UCHAR)) + sizeof(STOR_DEVICE_POWER_STATE) + sizeof(STOR_POWER_ACTION))
+sdk/include/ddk/srb.h:565:  STOR_DEVICE_POWER_STATE DevicePowerState;
+sdk/include/ddk/storport.h:532:typedef enum _STOR_DEVICE_POWER_STATE
+sdk/include/ddk/storport.h:540:} STOR_DEVICE_POWER_STATE, *PSTOR_DEVICE_POWER_STATE;
+sdk/include/ddk/storport.h:710:    STOR_DEVICE_POWER_STATE DevicePowerState;
+sdk/include/ddk/strmini.h:199:  SRB_CHANGE_POWER_STATE,
+sdk/include/ddk/strmini.h:239:    DEVICE_POWER_STATE DeviceState;
+sdk/include/ndk/amd64/ketypes.h:899:    PROCESSOR_POWER_STATE PowerState;
+sdk/include/ndk/amd64/ketypes.h:948:    PROCESSOR_POWER_STATE PowerState;
+sdk/include/ndk/arm/ketypes.h:970:    PROCESSOR_POWER_STATE PowerState;
+sdk/include/ndk/haltypes.h:443:    _In_ SYSTEM_POWER_STATE LastSystemState
+sdk/include/ndk/haltypes.h:1217:    _In_ SYSTEM_POWER_STATE SleepState
+sdk/include/ndk/i386/asm.h:209:#define KPCR_PRCB_POWER_STATE_IDLE_FUNCTION     0xEC0
+sdk/include/ndk/i386/ketypes.h:766:    PROCESSOR_POWER_STATE PowerState;
+sdk/include/ndk/pofuncs.h:36:    _In_ SYSTEM_POWER_STATE MinSystemState,
+sdk/include/ndk/pofuncs.h:57:    _In_ SYSTEM_POWER_STATE MinSystemState,
+sdk/include/ndk/pofuncs.h:66:    _In_ PDEVICE_POWER_STATE PowerState
+sdk/include/ndk/pofuncs.h:94:    _In_ SYSTEM_POWER_STATE MinSystemState,
+sdk/include/ndk/pofuncs.h:119:    _In_ SYSTEM_POWER_STATE MinSystemState,
+sdk/include/ndk/pofuncs.h:141:    _In_ SYSTEM_POWER_STATE MinSystemState,
+sdk/include/ndk/potypes.h:86:struct _PROCESSOR_POWER_STATE;
+sdk/include/ndk/potypes.h:91:    struct _PROCESSOR_POWER_STATE *PState);
+sdk/include/ndk/potypes.h:93:typedef struct _PROCESSOR_POWER_STATE
+sdk/include/ndk/potypes.h:139:} PROCESSOR_POWER_STATE, *PPROCESSOR_POWER_STATE;
+sdk/include/ndk/pstypes.h:1733:    SYSTEM_POWER_STATE MinSystemState;
+sdk/include/psdk/d3dkmdt.h:70:typedef enum _DEVICE_POWER_STATE {
+sdk/include/psdk/d3dkmdt.h:77:} DEVICE_POWER_STATE, *PDEVICE_POWER_STATE;
+sdk/include/psdk/ks.h:2182:  _In_ DEVICE_POWER_STATE State);
+sdk/include/psdk/ks.h:3132:  _In_ DEVICE_POWER_STATE DeviceTo,
+sdk/include/psdk/ks.h:3133:  _In_ DEVICE_POWER_STATE DeviceFrom,
+sdk/include/psdk/ks.h:3134:  _In_ SYSTEM_POWER_STATE SystemTo,
+sdk/include/psdk/ks.h:3135:  _In_ SYSTEM_POWER_STATE SystemFrom,
+sdk/include/psdk/ks.h:3143:  _In_ DEVICE_POWER_STATE To,
+sdk/include/psdk/ks.h:3144:  _In_ DEVICE_POWER_STATE From);
+sdk/include/psdk/ks.h:3176:  SYSTEM_POWER_STATE SystemPowerState;
+sdk/include/psdk/ks.h:3177:  DEVICE_POWER_STATE DevicePowerState;
+sdk/include/psdk/ks.h:3198:  _In_ DEVICE_POWER_STATE State);
+sdk/include/psdk/ks.h:4598:  _In_ DEVICE_POWER_STATE State);
+sdk/include/psdk/ntddndis.h:36:typedef enum _NDIS_DEVICE_POWER_STATE {
+sdk/include/psdk/ntddndis.h:43:} NDIS_DEVICE_POWER_STATE, *PNDIS_DEVICE_POWER_STATE;
+sdk/include/psdk/ntddndis.h:171:  NDIS_DEVICE_POWER_STATE  MinMagicPacketWakeUp;
+sdk/include/psdk/ntddndis.h:172:  NDIS_DEVICE_POWER_STATE  MinPatternWakeUp;
+sdk/include/psdk/ntddndis.h:173:  NDIS_DEVICE_POWER_STATE  MinLinkChangeWakeUp;
+sdk/include/psdk/ntddvdeo.h:119:#define IOCTL_VIDEO_SET_OUTPUT_DEVICE_POWER_STATE \
+sdk/include/psdk/ntddvdeo.h:122:#define IOCTL_VIDEO_GET_OUTPUT_DEVICE_POWER_STATE \
+sdk/include/psdk/ntddvdeo.h:401:typedef enum _VIDEO_POWER_STATE {
+sdk/include/psdk/ntddvdeo.h:410:} VIDEO_POWER_STATE, *PVIDEO_POWER_STATE;
+sdk/include/psdk/ntstatus.h:957:#define STATUS_POWER_STATE_INVALID              ((NTSTATUS)0xC00002D3)
+sdk/include/psdk/ntstatus.h:2374:#define STATUS_NDIS_LOW_POWER_STATE                     ((NTSTATUS)0xC023002F)
+sdk/include/psdk/ntstatus.h:2380:#define STATUS_NDIS_DOT11_POWER_STATE_INVALID           ((NTSTATUS)0xC0232002)
+sdk/include/psdk/powrprof.h:40:    SYSTEM_POWER_STATE LidOpenWakeAc;
+sdk/include/psdk/powrprof.h:41:    SYSTEM_POWER_STATE LidOpenWakeDc;
+sdk/include/psdk/powrprof.h:67:    SYSTEM_POWER_STATE MinSleepAc;
+sdk/include/psdk/powrprof.h:68:    SYSTEM_POWER_STATE MinSleepDc;
+sdk/include/psdk/powrprof.h:69:    SYSTEM_POWER_STATE ReducedLatencySleepAc;
+sdk/include/psdk/powrprof.h:70:    SYSTEM_POWER_STATE ReducedLatencySleepDc;
+sdk/include/psdk/powrprof.h:100:    SYSTEM_POWER_STATE MaxSleepAc;
+sdk/include/psdk/powrprof.h:101:    SYSTEM_POWER_STATE MaxSleepDc;
+sdk/include/psdk/usbuser.h:70:#define USBUSER_GET_POWER_STATE_MAP       0x00000004
+sdk/include/psdk/usbuser.h:200:typedef enum _WDMUSB_POWER_STATE {
+sdk/include/psdk/usbuser.h:214:} WDMUSB_POWER_STATE;
+sdk/include/psdk/usbuser.h:217:  WDMUSB_POWER_STATE SystemState;
+sdk/include/psdk/usbuser.h:218:  WDMUSB_POWER_STATE HcDevicePowerState;
+sdk/include/psdk/usbuser.h:219:  WDMUSB_POWER_STATE HcDeviceWake;
+sdk/include/psdk/usbuser.h:220:  WDMUSB_POWER_STATE HcSystemWake;
+sdk/include/psdk/usbuser.h:221:  WDMUSB_POWER_STATE RhDevicePowerState;
+sdk/include/psdk/usbuser.h:222:  WDMUSB_POWER_STATE RhDeviceWake;
+sdk/include/psdk/usbuser.h:223:  WDMUSB_POWER_STATE RhSystemWake;
+sdk/include/psdk/usbuser.h:224:  WDMUSB_POWER_STATE LastSystemSleepState;
+sdk/include/psdk/winerror.h:993:#define ERROR_SET_POWER_STATE_VETOED                       1140
+sdk/include/psdk/winerror.h:994:#define ERROR_SET_POWER_STATE_FAILED                       1141
+sdk/include/psdk/winerror.h:6064:#define ERROR_NDIS_LOW_POWER_STATE                         _NDIS_ERROR_TYPEDEF_(0x8034002F)
+sdk/include/psdk/winerror.h:6073:#define ERROR_NDIS_DOT11_POWER_STATE_INVALID               _NDIS_ERROR_TYPEDEF_(0x80342002)
+sdk/include/wdf/kmdf/1.17/wdfbugcodes.h:89:    WDF_DEVICE_POWER_STATE PowerState;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:128:typedef enum _WDF_DEVICE_POWER_STATE {
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:224:} WDF_DEVICE_POWER_STATE, *PWDF_DEVICE_POWER_STATE;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:696:            WDF_DEVICE_POWER_STATE CurrentState;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:701:            WDF_DEVICE_POWER_STATE NewState;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:708:            WDF_DEVICE_POWER_STATE CurrentState;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:716:            WDF_DEVICE_POWER_STATE CurrentState;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:721:            WDF_DEVICE_POWER_STATE NewState;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:787:_Function_class_(EVT_WDF_DEVICE_POWER_STATE_CHANGE_NOTIFICATION)
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:792:EVT_WDF_DEVICE_POWER_STATE_CHANGE_NOTIFICATION(
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:799:typedef EVT_WDF_DEVICE_POWER_STATE_CHANGE_NOTIFICATION *PFN_WDF_DEVICE_POWER_STATE_CHANGE_NOTIFICATION;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:1264:    DEVICE_POWER_STATE DxState;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:1395:    DEVICE_POWER_STATE DxState;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:1584:    DEVICE_POWER_STATE DeviceState[PowerSystemMaximum];
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:1590:    DEVICE_POWER_STATE DeviceWake;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:1591:    SYSTEM_POWER_STATE SystemWake;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:1606:    DEVICE_POWER_STATE IdealDxStateForSx;
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:2542:WDF_DEVICE_POWER_STATE
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:2552:WDF_DEVICE_POWER_STATE
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:3040:    WDF_DEVICE_POWER_STATE PowerState,
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:3042:    PFN_WDF_DEVICE_POWER_STATE_CHANGE_NOTIFICATION EvtDevicePowerStateChange,
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:3055:    WDF_DEVICE_POWER_STATE PowerState,
+sdk/include/wdf/kmdf/1.17/wdfdevice.h:3057:    PFN_WDF_DEVICE_POWER_STATE_CHANGE_NOTIFICATION EvtDevicePowerStateChange,
+sdk/include/wdf/kmdf/1.17/wdfpdo.h:120:    SYSTEM_POWER_STATE PowerState
+sdk/include/wdf/kmdf/1.17/wdftraceenums.h:42:// CUSTOM_TYPE(WDF_DEVICE_POWER_STATE, ItemEnum(_WDF_DEVICE_POWER_STATE));
+sdk/include/wine/winternl.h:4672:NTSYSAPI NTSTATUS  WINAPI NtInitiatePowerAction(POWER_ACTION,SYSTEM_POWER_STATE,ULONG,BOOLEAN);
+sdk/include/wine/winternl.h:4818:NTSYSAPI NTSTATUS  WINAPI NtSetSystemPowerState(POWER_ACTION,SYSTEM_POWER_STATE,ULONG);
+sdk/include/xdk/iotypes.h:959:  DEVICE_POWER_STATE DeviceState[PowerSystemMaximum];
+sdk/include/xdk/iotypes.h:960:  SYSTEM_POWER_STATE SystemWake;
+sdk/include/xdk/iotypes.h:961:  DEVICE_POWER_STATE DeviceWake;
+sdk/include/xdk/iotypes.h:1951:#define IRP_MN_SET_POWER                  0x02
+sdk/include/xdk/iotypes.h:3281:      SYSTEM_POWER_STATE PowerState;
+sdk/include/xdk/iotypes.h:3290:        SYSTEM_POWER_STATE_CONTEXT SystemPowerStateContext;
+sdk/include/xdk/iotypes.h:3293:      POWER_STATE_TYPE POINTER_ALIGNMENT Type;
+sdk/include/xdk/iotypes.h:3294:      POWER_STATE POINTER_ALIGNMENT State;
+sdk/include/xdk/iotypes.h:5163:} PCI_EXPRESS_POWER_STATE;
+sdk/include/xdk/iotypes.h:7492:DEVICE_POWER_STATE
+sdk/include/xdk/iotypes.h:7496:  const DEVICE_POWER_STATE dstateMap[DeviceWakeDepthMaximum] =
+sdk/include/xdk/iotypes.h:7522:  _In_ SYSTEM_POWER_STATE SystemPowerState,
+sdk/include/xdk/pofuncs.h:26:  _In_ DEVICE_POWER_STATE State);
+sdk/include/xdk/pofuncs.h:43:  _In_ POWER_STATE PowerState,
+sdk/include/xdk/pofuncs.h:50:POWER_STATE
+sdk/include/xdk/pofuncs.h:52:PoSetPowerState(
+sdk/include/xdk/pofuncs.h:54:  _In_ POWER_STATE_TYPE Type,
+sdk/include/xdk/pofuncs.h:55:  _In_ POWER_STATE State);
+sdk/include/xdk/potypes.h:17:typedef enum _SYSTEM_POWER_STATE {
+sdk/include/xdk/potypes.h:26:} SYSTEM_POWER_STATE, *PSYSTEM_POWER_STATE;
+sdk/include/xdk/potypes.h:141:typedef enum _DEVICE_POWER_STATE {
+sdk/include/xdk/potypes.h:148:} DEVICE_POWER_STATE, *PDEVICE_POWER_STATE;
+sdk/include/xdk/potypes.h:156:typedef union _POWER_STATE {
+sdk/include/xdk/potypes.h:157:  SYSTEM_POWER_STATE SystemState;
+sdk/include/xdk/potypes.h:158:  DEVICE_POWER_STATE DeviceState;
+sdk/include/xdk/potypes.h:159:} POWER_STATE, *PPOWER_STATE;
+sdk/include/xdk/potypes.h:161:typedef enum _POWER_STATE_TYPE {
+sdk/include/xdk/potypes.h:164:} POWER_STATE_TYPE, *PPOWER_STATE_TYPE;
+sdk/include/xdk/potypes.h:167:typedef struct _SYSTEM_POWER_STATE_CONTEXT {
+sdk/include/xdk/potypes.h:180:} SYSTEM_POWER_STATE_CONTEXT, *PSYSTEM_POWER_STATE_CONTEXT;
+sdk/include/xdk/potypes.h:199:#define IOCTL_QUERY_DEVICE_POWER_STATE  \
+sdk/include/xdk/potypes.h:254:  DEVICE_POWER_STATE PD_MostRecentPowerState;
+sdk/include/xdk/potypes.h:259:  DEVICE_POWER_STATE PD_PowerStateMapping[PowerSystemMaximum];
+sdk/include/xdk/potypes.h:260:  SYSTEM_POWER_STATE PD_DeepestSystemWake;
+sdk/include/xdk/potypes.h:469:  _In_ POWER_STATE PowerState,
+sdk/include/xdk/winnt_old.h:4100:typedef enum _SYSTEM_POWER_STATE {
+sdk/include/xdk/winnt_old.h:4109:} SYSTEM_POWER_STATE, *PSYSTEM_POWER_STATE;
+sdk/include/xdk/winnt_old.h:4124:typedef enum _DEVICE_POWER_STATE {
+sdk/include/xdk/winnt_old.h:4131:} DEVICE_POWER_STATE, *PDEVICE_POWER_STATE;
+sdk/include/xdk/winnt_old.h:4189:  SYSTEM_POWER_STATE MinSystemState;
+sdk/include/xdk/winnt_old.h:4197:  SYSTEM_POWER_STATE LidOpenWake;
+sdk/include/xdk/winnt_old.h:4204:  SYSTEM_POWER_STATE MinSleep;
+sdk/include/xdk/winnt_old.h:4205:  SYSTEM_POWER_STATE MaxSleep;
+sdk/include/xdk/winnt_old.h:4206:  SYSTEM_POWER_STATE ReducedLatencySleep;
+sdk/include/xdk/winnt_old.h:4253:  SYSTEM_POWER_STATE AcOnLineWake;
+sdk/include/xdk/winnt_old.h:4254:  SYSTEM_POWER_STATE SoftLidWake;
+sdk/include/xdk/winnt_old.h:4255:  SYSTEM_POWER_STATE RtcWake;
+sdk/include/xdk/winnt_old.h:4256:  SYSTEM_POWER_STATE MinDeviceWakeState;
+sdk/include/xdk/winnt_old.h:4257:  SYSTEM_POWER_STATE DefaultLowLatencyWake;
+sdk/include/xdk/winnt_old.h:4582:  SYSTEM_POWER_STATE MinSleep;
+sdk/include/xdk/winnt_old.h:4583:  SYSTEM_POWER_STATE MaxSleep;
+sdk/include/xdk/zwfuncs.h:1336:    _In_ SYSTEM_POWER_STATE MinSystemState,
+drivers/bus/acpi/acpica/include/actbinfo.h:227:#define ACPI_MPST0A_OFFSET(f)           (UINT16) ACPI_OFFSET (ACPI_MPST_POWER_STATE,f)
+drivers/bus/acpi/acpica/include/actbl2.h:1596:} ACPI_MPST_POWER_STATE;
+drivers/bus/acpi/acpica/include/actbl2.h:1599:/* Physical Component ID Structure (follows POWER_STATE above) */
+drivers/bus/acpi/acpica/include/actypes.h:624:#define ACPI_STATE_S0                   (UINT8) 0
+drivers/bus/acpi/acpica/include/actypes.h:625:#define ACPI_STATE_S1                   (UINT8) 1
+drivers/bus/acpi/acpica/include/actypes.h:626:#define ACPI_STATE_S2                   (UINT8) 2
+drivers/bus/acpi/acpica/include/actypes.h:627:#define ACPI_STATE_S3                   (UINT8) 3
+drivers/bus/acpi/acpica/include/actypes.h:628:#define ACPI_STATE_S4                   (UINT8) 4
+drivers/bus/acpi/acpica/include/actypes.h:629:#define ACPI_STATE_S5                   (UINT8) 5
+drivers/bus/acpi/acpica/include/actypes.h:630:#define ACPI_S_STATES_MAX               ACPI_STATE_S5
+drivers/bus/acpi/include/acpisys.h:32:    SYSTEM_POWER_STATE  SystemPowerState;
+drivers/bus/acpi/include/acpisys.h:33:    DEVICE_POWER_STATE  DevicePowerState;
+drivers/bus/acpi/include/acpisys.h:210:     SYSTEM_POWER_STATE Type
+drivers/bus/acpi/include/acpisys.h:215:     DEVICE_POWER_STATE Type
+ntoskrnl/include/internal/ntoskrnl.h:167:C_ASSERT(FIELD_OFFSET(KIPCR, PrcbData) + FIELD_OFFSET(KPRCB, PowerState) == KPCR_PRCB_POWER_STATE_IDLE_FUNCTION);
+ntoskrnl/include/internal/po.h:205:    SYSTEM_POWER_STATE SystemState;
+ntoskrnl/include/internal/po.h:230:    SYSTEM_POWER_STATE LightestState;
+ntoskrnl/include/internal/po.h:234:    SYSTEM_POWER_STATE SystemState;
+ntoskrnl/include/internal/po.h:235:    SYSTEM_POWER_STATE NextSystemState;
+ntoskrnl/include/internal/po.h:264:    DEVICE_POWER_STATE State;
+ntoskrnl/include/internal/po.h:326:    SYSTEM_POWER_STATE PowerState,
+ntoskrnl/include/internal/po.h:333:    IN PPOWER_STATE PowerState

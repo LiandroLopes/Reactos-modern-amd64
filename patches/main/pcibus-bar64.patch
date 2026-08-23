@@ -1,0 +1,192 @@
+--- /home/ubuntu/work/reactos-audit/reactos-original/reactos-master/hal/halx86/legacy/bus/pcibus.c	2026-08-19 20:55:52.000000000 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/hal/halx86/legacy/bus/pcibus.c	2026-08-19 22:56:50.151318414 +0000
+@@ -752,6 +752,14 @@
+     return Size;
+ }
+ 
++static ULONGLONG NTAPI
++PciSize64(ULONGLONG Base, ULONGLONG Mask)
++{
++    ULONGLONG Size = Mask & Base;
++    Size = Size & ~(Size - 1);
++    return Size;
++}
++
+ NTSTATUS
+ NTAPI
+ HalpAdjustPCIResourceList(IN PBUS_HANDLER BusHandler,
+@@ -813,9 +821,12 @@
+     PCM_PARTIAL_RESOURCE_DESCRIPTOR Descriptor;
+     PCI_SLOT_NUMBER SlotNumber;
+     ULONG WriteBuffer;
++    BOOLEAN Bar64Bit;
++    ULONGLONG BarBase;
++    ULONGLONG BarSize;
+     DPRINT1("WARNING: PCI Slot Resource Assignment is FOOBAR\n");
+ 
+-    /* FIXME: Should handle 64-bit addresses */
++    /* BAR probing below preserves 64-bit memory resources as one descriptor. */
+ 
+     /* Read configuration data */
+     SlotNumber.u.AsULONG = Slot;
+@@ -825,30 +836,42 @@
+     if (PciConfig.VendorID == PCI_INVALID_VENDORID)
+         return STATUS_NO_SUCH_DEVICE;
+ 
+-    /* Read the PCI configuration space for the device and store base address and
+-    size information in temporary storage. Count the number of valid base addresses */
++    /* Probe each BAR and count a 64-bit pair as one resource. */
++    RtlZeroMemory(Size, sizeof(Size));
+     ResourceCount = 0;
+     for (Address = 0; Address < PCI_TYPE0_ADDRESSES; Address++)
+     {
+         if (0xffffffff == PciConfig.u.type0.BaseAddresses[Address])
+             PciConfig.u.type0.BaseAddresses[Address] = 0;
+ 
+-        /* Memory resource */
+-        if (0 != PciConfig.u.type0.BaseAddresses[Address])
+-        {
+-            ResourceCount++;
+-
+-            Offset = (UCHAR)FIELD_OFFSET(PCI_COMMON_CONFIG, u.type0.BaseAddresses[Address]);
++        if (PciConfig.u.type0.BaseAddresses[Address] == 0)
++            continue;
+ 
+-            /* Write 0xFFFFFFFF there */
+-            WriteBuffer = 0xffffffff;
++        ResourceCount++;
++        Offset = (UCHAR)FIELD_OFFSET(PCI_COMMON_CONFIG, u.type0.BaseAddresses[Address]);
++        WriteBuffer = 0xffffffff;
++        HalpWritePCIConfig(BusHandler, SlotNumber, &WriteBuffer, Offset, sizeof(ULONG));
++        HalpReadPCIConfig(BusHandler, SlotNumber, &Size[Address], Offset, sizeof(ULONG));
++        HalpWritePCIConfig(BusHandler, SlotNumber,
++                           &PciConfig.u.type0.BaseAddresses[Address],
++                           Offset,
++                           sizeof(ULONG));
++
++        Bar64Bit = ((PciConfig.u.type0.BaseAddresses[Address] &
++                     PCI_ADDRESS_MEMORY_SPACE) == 0) &&
++                   ((PciConfig.u.type0.BaseAddresses[Address] &
++                     PCI_ADDRESS_MEMORY_TYPE_MASK) == PCI_TYPE_64BIT) &&
++                   (Address + 1 < PCI_TYPE0_ADDRESSES);
++        if (Bar64Bit)
++        {
++            Offset += sizeof(ULONG);
+             HalpWritePCIConfig(BusHandler, SlotNumber, &WriteBuffer, Offset, sizeof(ULONG));
+-
+-            /* Read that figure back from the config space */
+-            HalpReadPCIConfig(BusHandler, SlotNumber, &Size[Address], Offset, sizeof(ULONG));
+-
+-            /* Write back initial value */
+-            HalpWritePCIConfig(BusHandler, SlotNumber, &PciConfig.u.type0.BaseAddresses[Address], Offset, sizeof(ULONG));
++            HalpReadPCIConfig(BusHandler, SlotNumber, &Size[Address + 1], Offset, sizeof(ULONG));
++            HalpWritePCIConfig(BusHandler, SlotNumber,
++                               &PciConfig.u.type0.BaseAddresses[Address + 1],
++                               Offset,
++                               sizeof(ULONG));
++            Address++;
+         }
+     }
+ 
+@@ -862,7 +885,7 @@
+     *AllocatedResources = ExAllocatePoolWithTag(
+         PagedPool,
+         sizeof(CM_RESOURCE_LIST) +
+-        (ResourceCount - 1) * sizeof(CM_PARTIAL_RESOURCE_DESCRIPTOR),
++        (ResourceCount ? ResourceCount - 1 : 0) * sizeof(CM_PARTIAL_RESOURCE_DESCRIPTOR),
+         TAG_HAL);
+ 
+     if (NULL == *AllocatedResources)
+@@ -876,35 +899,69 @@
+     (*AllocatedResources)->List[0].PartialResourceList.Count = ResourceCount;
+     Descriptor = (*AllocatedResources)->List[0].PartialResourceList.PartialDescriptors;
+ 
+-    /* Store configuration information */
++    /* Store configuration information. */
+     for (Address = 0; Address < PCI_TYPE0_ADDRESSES; Address++)
+     {
+-        if (0 != PciConfig.u.type0.BaseAddresses[Address])
++        if (PciConfig.u.type0.BaseAddresses[Address] == 0)
++            continue;
++
++        Bar64Bit = ((PciConfig.u.type0.BaseAddresses[Address] &
++                     PCI_ADDRESS_MEMORY_SPACE) == 0) &&
++                   ((PciConfig.u.type0.BaseAddresses[Address] &
++                     PCI_ADDRESS_MEMORY_TYPE_MASK) == PCI_TYPE_64BIT) &&
++                   (Address + 1 < PCI_TYPE0_ADDRESSES);
++
++        if (Bar64Bit)
+         {
+-            if (PCI_ADDRESS_MEMORY_SPACE ==
+-                (PciConfig.u.type0.BaseAddresses[Address] & 0x1))
+-            {
+-                Descriptor->Type = CmResourceTypeMemory;
+-                Descriptor->ShareDisposition = CmResourceShareDeviceExclusive; /* FIXME I have no idea... */
+-                Descriptor->Flags = CM_RESOURCE_MEMORY_READ_WRITE;             /* FIXME Just a guess */
+-                Descriptor->u.Memory.Start.QuadPart = (PciConfig.u.type0.BaseAddresses[Address] & PCI_ADDRESS_MEMORY_ADDRESS_MASK);
+-                Descriptor->u.Memory.Length = PciSize(Size[Address], PCI_ADDRESS_MEMORY_ADDRESS_MASK);
+-            }
+-            else if (PCI_ADDRESS_IO_SPACE ==
+-                (PciConfig.u.type0.BaseAddresses[Address] & 0x1))
+-            {
+-                Descriptor->Type = CmResourceTypePort;
+-                Descriptor->ShareDisposition = CmResourceShareDeviceExclusive; /* FIXME I have no idea... */
+-                Descriptor->Flags = CM_RESOURCE_PORT_IO;                       /* FIXME Just a guess */
+-                Descriptor->u.Port.Start.QuadPart = PciConfig.u.type0.BaseAddresses[Address] &= PCI_ADDRESS_IO_ADDRESS_MASK;
+-                Descriptor->u.Port.Length = PciSize(Size[Address], PCI_ADDRESS_IO_ADDRESS_MASK & 0xffff);
+-            }
+-            else
++            BarBase = ((ULONGLONG)PciConfig.u.type0.BaseAddresses[Address] &
++                       PCI_ADDRESS_MEMORY_ADDRESS_MASK) |
++                      ((ULONGLONG)PciConfig.u.type0.BaseAddresses[Address + 1] << 32);
++            BarSize = ((ULONGLONG)Size[Address] & PCI_ADDRESS_MEMORY_ADDRESS_MASK) |
++                      ((ULONGLONG)Size[Address + 1] << 32);
++            BarSize = PciSize64(BarSize, 0xFFFFFFFFFFFFFFF0ULL);
++
++            if (BarSize > MAXULONG)
+             {
+-                ASSERT(FALSE);
+-                return STATUS_UNSUCCESSFUL;
++                ExFreePool(*AllocatedResources);
++                *AllocatedResources = NULL;
++                return STATUS_NOT_SUPPORTED;
+             }
++
++            Descriptor->Type = CmResourceTypeMemory;
++            Descriptor->ShareDisposition = CmResourceShareDeviceExclusive;
++            Descriptor->Flags = CM_RESOURCE_MEMORY_READ_WRITE;
++            Descriptor->u.Memory.Start.QuadPart = (LONGLONG)BarBase;
++            Descriptor->u.Memory.Length = (ULONG)BarSize;
+             Descriptor++;
++            Address++;
++        }
++        else if (PCI_ADDRESS_MEMORY_SPACE ==
++                 (PciConfig.u.type0.BaseAddresses[Address] & 0x1))
++        {
++            Descriptor->Type = CmResourceTypeMemory;
++            Descriptor->ShareDisposition = CmResourceShareDeviceExclusive;
++            Descriptor->Flags = CM_RESOURCE_MEMORY_READ_WRITE;
++            Descriptor->u.Memory.Start.QuadPart =
++                PciConfig.u.type0.BaseAddresses[Address] & PCI_ADDRESS_MEMORY_ADDRESS_MASK;
++            Descriptor->u.Memory.Length = PciSize(Size[Address], PCI_ADDRESS_MEMORY_ADDRESS_MASK);
++            Descriptor++;
++        }
++        else if (PCI_ADDRESS_IO_SPACE ==
++                 (PciConfig.u.type0.BaseAddresses[Address] & 0x1))
++        {
++            Descriptor->Type = CmResourceTypePort;
++            Descriptor->ShareDisposition = CmResourceShareDeviceExclusive;
++            Descriptor->Flags = CM_RESOURCE_PORT_IO;
++            Descriptor->u.Port.Start.QuadPart =
++                PciConfig.u.type0.BaseAddresses[Address] & PCI_ADDRESS_IO_ADDRESS_MASK;
++            Descriptor->u.Port.Length = PciSize(Size[Address], PCI_ADDRESS_IO_ADDRESS_MASK & 0xffff);
++            Descriptor++;
++        }
++        else
++        {
++            ExFreePool(*AllocatedResources);
++            *AllocatedResources = NULL;
++            return STATUS_UNSUCCESSFUL;
+         }
+     }
+ 

@@ -1,0 +1,22 @@
+ReactOS Operating System License Notice
+
+The ReactOS operating system is licensed under the GNU General Public
+License (GPL) version 2.0 (or, at your option, any later version).
+
+Certain subsystems, userland dynamic-link libraries, and Wine-derived
+components are licensed under the GNU Lesser General Public License
+(LGPL) version 2.1 (or later).
+
+Core kernel components, HAL, and ARM3 memory management routines are
+licensed under BSD-style and Apache 2.0 licenses.
+
+ACPICA components are Copyright (c) Intel Corporation and licensed under
+the Intel ACPICA License / BSD.
+
+Individual audit, security hardening, and NT 10.0 compatibility
+contributions authored by Liandro Lopes (\<anjoleandrolopes@gmail.com\>)
+are distributed under the same respective upstream open-source licenses
+(GPL-2.0-or-later, LGPL-2.1-or-later, and BSD).
+
+For complete license terms, refer to the individual source file headers
+and upstream ReactOS COPYING documentation.

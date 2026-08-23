@@ -1,0 +1,1113 @@
+--- a/drivers/crypto/CMakeLists.txt
++++ b/drivers/crypto/CMakeLists.txt
+@@ -1,2 +1,3 @@
+ 
+ add_subdirectory(ksecdd)
++add_subdirectory(ci)
+--- /dev/null
++++ b/drivers/crypto/ci/CMakeLists.txt
+@@ -0,0 +1,14 @@
++spec2def(ci.sys ci.spec ADD_IMPORTLIB)
++
++list(APPEND SOURCE
++    ci.c
++    ci.h)
++
++add_library(ci MODULE
++    ${SOURCE}
++    ci.rc
++    ${CMAKE_CURRENT_BINARY_DIR}/ci.def)
++
++set_module_type(ci kernelmodedriver)
++add_importlibs(ci ntoskrnl hal)
++add_cd_file(TARGET ci DESTINATION reactos/system32/drivers NO_CAB FOR all)
+--- /dev/null
++++ b/drivers/crypto/ci/ci.c
+@@ -0,0 +1,89 @@
++#include "ci.h"
++
++#define NDEBUG
++#include <debug.h>
++
++static NTSTATUS
++CiValidatePe32PlusHeader(
++    _In_reads_bytes_(ImageSize) PUCHAR ImageBase,
++    _In_ ULONG ImageSize)
++{
++    PIMAGE_DOS_HEADER DosHeader;
++    PIMAGE_NT_HEADERS64 NtHeaders;
++    ULONG NtOffset;
++    ULONG HeaderBytes;
++    ULONG SectionBytes;
++
++    if (ImageSize < sizeof(IMAGE_DOS_HEADER))
++        return STATUS_INVALID_IMAGE_FORMAT;
++
++    DosHeader = (PIMAGE_DOS_HEADER)ImageBase;
++    if (DosHeader->e_magic != IMAGE_DOS_SIGNATURE)
++        return STATUS_INVALID_IMAGE_FORMAT;
++
++    NtOffset = (ULONG)DosHeader->e_lfanew;
++    if (NtOffset < sizeof(IMAGE_DOS_HEADER) ||
++        NtOffset > ImageSize - sizeof(IMAGE_NT_HEADERS64))
++    {
++        return STATUS_INVALID_IMAGE_FORMAT;
++    }
++
++    NtHeaders = (PIMAGE_NT_HEADERS64)(ImageBase + NtOffset);
++    if (NtHeaders->Signature != IMAGE_NT_SIGNATURE ||
++        NtHeaders->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
++        NtHeaders->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
++    {
++        return STATUS_INVALID_IMAGE_FORMAT;
++    }
++
++    if (NtHeaders->FileHeader.NumberOfSections == 0 ||
++        NtHeaders->FileHeader.NumberOfSections > 96 ||
++        NtHeaders->FileHeader.SizeOfOptionalHeader < sizeof(IMAGE_OPTIONAL_HEADER64))
++    {
++        return STATUS_INVALID_IMAGE_FORMAT;
++    }
++
++    HeaderBytes = FIELD_OFFSET(IMAGE_NT_HEADERS64, OptionalHeader) +
++                  NtHeaders->FileHeader.SizeOfOptionalHeader;
++    if (HeaderBytes > ImageSize - NtOffset)
++        return STATUS_INVALID_IMAGE_FORMAT;
++
++    SectionBytes = (ULONG)NtHeaders->FileHeader.NumberOfSections * sizeof(IMAGE_SECTION_HEADER);
++    if (SectionBytes > ImageSize - NtOffset - HeaderBytes)
++        return STATUS_INVALID_IMAGE_FORMAT;
++
++    if (NtHeaders->OptionalHeader.SizeOfHeaders <
++        NtOffset + HeaderBytes + SectionBytes ||
++        NtHeaders->OptionalHeader.SizeOfImage == 0 ||
++        NtHeaders->OptionalHeader.SizeOfImage < NtHeaders->OptionalHeader.SizeOfHeaders)
++    {
++        return STATUS_INVALID_IMAGE_FORMAT;
++    }
++
++    return STATUS_SUCCESS;
++}
++
++NTSTATUS
++NTAPI
++CiValidateImageHeader(
++    _In_reads_bytes_(ImageSize) PVOID ImageBase,
++    _In_ ULONG ImageSize)
++{
++    if (ImageBase == NULL || ImageSize == 0)
++        return STATUS_INVALID_PARAMETER;
++
++    return CiValidatePe32PlusHeader((PUCHAR)ImageBase, ImageSize);
++}
++
++NTSTATUS
++NTAPI
++DriverEntry(
++    _In_ PDRIVER_OBJECT DriverObject,
++    _In_ PUNICODE_STRING RegistryPath)
++{
++    UNREFERENCED_PARAMETER(DriverObject);
++    UNREFERENCED_PARAMETER(RegistryPath);
++
++    /* The image loader does not call this boundary yet. Do not claim trust. */
++    return STATUS_NOT_SUPPORTED;
++}
+--- /dev/null
++++ b/drivers/crypto/ci/ci.h
+@@ -0,0 +1,18 @@
++#pragma once
++
++#include <ntddk.h>
++#include <ntimage.h>
++
++/*
++ * Structural image validation only.
++ *
++ * This boundary checks that a buffer contains a bounded PE32+ AMD64 image
++ * header. It does not verify Authenticode, catalog signatures, or trust
++ * policy; those require a certificate chain and a policy engine that are not
++ * yet connected to the ReactOS image loader.
++ */
++NTSTATUS
++NTAPI
++CiValidateImageHeader(
++    _In_reads_bytes_(ImageSize) PVOID ImageBase,
++    _In_ ULONG ImageSize);
+--- /dev/null
++++ b/drivers/crypto/ci/ci.rc
+@@ -0,0 +1,7 @@
++#include <windows.h>
++
++#define REACTOS_VERSION_DLL
++#define REACTOS_STR_FILE_DESCRIPTION  "ReactOS Code Integrity boundary"
++#define REACTOS_STR_INTERNAL_NAME     "ci.sys"
++#define REACTOS_STR_ORIGINAL_FILENAME "ci.sys"
++#include <reactos/version.rc>
+--- /dev/null
++++ b/drivers/crypto/ci/ci.spec
+@@ -0,0 +1 @@
++@ stdcall CiValidateImageHeader(ptr long)
+--- a/drivers/filters/fltmgr/Filter.c
++++ b/drivers/filters/fltmgr/Filter.c
+@@ -122,6 +122,9 @@
+     PCHAR Ptr;
+     NTSTATUS Status;
+ 
++    if (!DriverObject || !Registration || !RetFilter)
++        return STATUS_INVALID_PARAMETER;
++
+     *RetFilter = NULL;
+ 
+     /* Make sure we're targeting the correct major revision */
+@@ -137,21 +140,36 @@
+         return STATUS_INVALID_PARAMETER;
+     }
+ 
+-    /* Count the number of operations that were requested */
++    /* Count and validate the operation table, including its terminator. */
+     Callbacks = (PFLT_OPERATION_REGISTRATION)Registration->OperationRegistration;
+-    while (Callbacks)
++    if (Callbacks)
+     {
+-        Count++;
++        while (Count <= IRP_MJ_MAXIMUM_FUNCTION)
++        {
++            if (Callbacks[Count].MajorFunction == IRP_MJ_OPERATION_END)
++                break;
+ 
+-        /* Bail when we find the last one */
+-        if (Callbacks->MajorFunction == IRP_MJ_OPERATION_END)
+-            break;
++            if (Callbacks[Count].MajorFunction > IRP_MJ_MAXIMUM_FUNCTION)
++                return STATUS_INVALID_PARAMETER;
+ 
+-        /* Move to the next item */
+-        Callbacks++;
++            Count++;
++        }
++
++        if (Count > IRP_MJ_MAXIMUM_FUNCTION)
++            return STATUS_INVALID_PARAMETER;
++
++        /* Include the IRP_MJ_OPERATION_END record in the copy. */
++        Count++;
++    }
++
++    /* Calculate the buffer sizes with an overflow guard. */
++    if (Count > (MAXULONG - sizeof(FLT_FILTER) -
++                 DriverObject->DriverExtension->ServiceKeyName.Length) /
++                sizeof(FLT_OPERATION_REGISTRATION))
++    {
++        return STATUS_INVALID_PARAMETER;
+     }
+ 
+-    /* Calculate the buffer sizes */
+     CallbackBufferSize = Count * sizeof(FLT_OPERATION_REGISTRATION);
+     FilterBufferSize = sizeof(FLT_FILTER) +
+                        CallbackBufferSize +
+@@ -385,7 +403,8 @@
+         /* Make sure we aren't already starting up */
+         if (!(Filter->Flags & FLTFL_FILTERING_INITIATED))
+         {
+-            // Startup
++            /* Frame/volume dispatch is not available in this build yet. */
++            Status = STATUS_NOT_SUPPORTED;
+         }
+         else
+         {
+@@ -440,10 +459,12 @@
+     _In_ PUNICODE_STRING Altitude,
+     _Inout_ PFLTP_FRAME *Frame)
+ {
+-    UNIMPLEMENTED;
+     UNREFERENCED_PARAMETER(Altitude);
++    if (!Frame)
++        return STATUS_INVALID_PARAMETER;
++
+     *Frame = NULL;
+-    return STATUS_SUCCESS;
++    return STATUS_NOT_SUPPORTED;
+ }
+ 
+ /* PRIVATE FUNCTIONS ******************************************************/
+--- a/dll/win32/schannel/schannel_mbedtls.c
++++ b/dll/win32/schannel/schannel_mbedtls.c
+@@ -177,6 +177,9 @@
+ #ifdef MBEDTLS_SSL_PROTO_TLS1_2
+         | SP_PROT_TLS1_2_CLIENT | SP_PROT_TLS1_2_SERVER
+ #endif
++#ifdef MBEDTLS_SSL_PROTO_TLS1_3
++        | SP_PROT_TLS1_3_CLIENT | SP_PROT_TLS1_3_SERVER
++#endif
+         ;
+ }
+ 
+--- a/dll/win32/schannel/schannel_wine.c
++++ b/dll/win32/schannel/schannel_wine.c
+@@ -170,7 +170,8 @@
+         {{'S','S','L',' ','3','.','0',0}, SP_PROT_SSL3_CLIENT, TRUE, FALSE},
+         {{'T','L','S',' ','1','.','0',0}, SP_PROT_TLS1_0_CLIENT, TRUE, FALSE},
+         {{'T','L','S',' ','1','.','1',0}, SP_PROT_TLS1_1_CLIENT, TRUE, FALSE /* NOTE: not enabled by default on Windows */ },
+-        {{'T','L','S',' ','1','.','2',0}, SP_PROT_TLS1_2_CLIENT, TRUE, FALSE /* NOTE: not enabled by default on Windows */ }
++        {{'T','L','S',' ','1','.','2',0}, SP_PROT_TLS1_2_CLIENT, TRUE, FALSE /* NOTE: not enabled by default on Windows */ },
++        {{'T','L','S',' ','1','.','3',0}, SP_PROT_TLS1_3_CLIENT, TRUE, FALSE }
+     };
+ 
+     /* No need for thread safety */
+--- /dev/null
++++ b/ntoskrnl/ob/obcallbacks.c
+@@ -0,0 +1,78 @@
++/*
++ * PROJECT:         ReactOS Kernel
++ * LICENSE:         GPL - See COPYING in the top level directory
++ * FILE:            ntoskrnl/ob/obcallbacks.c
++ * PURPOSE:         Object Manager callback contract validation
++ */
++
++#include <ntoskrnl.h>
++#define NDEBUG
++#include <debug.h>
++
++/*
++ * The Object Manager in this tree does not yet have a callback dispatcher
++ * wired into handle create/duplicate paths.  Keep the public ABI honest:
++ * validate registrations, never manufacture a registration handle, and
++ * return an explicit unsupported status until dispatch and rundown exist.
++ */
++NTSTATUS
++NTAPI
++ObRegisterCallbacks(
++    _In_ POB_CALLBACK_REGISTRATION CallbackRegistration,
++    _Outptr_ PVOID *RegistrationHandle)
++{
++    USHORT i;
++
++    if (!RegistrationHandle)
++        return STATUS_INVALID_PARAMETER;
++
++    *RegistrationHandle = NULL;
++
++    if (!CallbackRegistration ||
++        CallbackRegistration->Version != OB_FLT_REGISTRATION_VERSION ||
++        CallbackRegistration->OperationRegistrationCount == 0 ||
++        !CallbackRegistration->OperationRegistration ||
++        !CallbackRegistration->Altitude.Buffer ||
++        CallbackRegistration->Altitude.Length == 0 ||
++        (CallbackRegistration->Altitude.Length & (sizeof(WCHAR) - 1)) ||
++        CallbackRegistration->Altitude.Length >
++        CallbackRegistration->Altitude.MaximumLength)
++    {
++        return STATUS_INVALID_PARAMETER;
++    }
++
++    for (i = 0; i < CallbackRegistration->OperationRegistrationCount; i++)
++    {
++        POB_OPERATION_REGISTRATION Operation;
++
++        Operation = &CallbackRegistration->OperationRegistration[i];
++        if (!Operation->ObjectType ||
++            !(Operation->Operations &
++              (OB_OPERATION_HANDLE_CREATE | OB_OPERATION_HANDLE_DUPLICATE)) ||
++            (Operation->Operations &
++             ~(OB_OPERATION_HANDLE_CREATE | OB_OPERATION_HANDLE_DUPLICATE)) ||
++            (!Operation->PreOperation && !Operation->PostOperation))
++        {
++            return STATUS_INVALID_PARAMETER;
++        }
++    }
++
++    DPRINT1("ObRegisterCallbacks: dispatcher is not implemented\n");
++    return STATUS_NOT_SUPPORTED;
++}
++
++VOID
++NTAPI
++ObUnRegisterCallbacks(
++    _In_ PVOID RegistrationHandle)
++{
++    /* No handle is issued while registration is unsupported. */
++    UNREFERENCED_PARAMETER(RegistrationHandle);
++}
++
++USHORT
++NTAPI
++ObGetFilterVersion(VOID)
++{
++    return OB_FLT_REGISTRATION_VERSION;
++}
+--- a/ntoskrnl/ntos.cmake
++++ b/ntoskrnl/ntos.cmake
+@@ -248,6 +248,7 @@
+     ${REACTOS_SOURCE_DIR}/ntoskrnl/ob/devicemap.c
+     ${REACTOS_SOURCE_DIR}/ntoskrnl/ob/obdir.c
+     ${REACTOS_SOURCE_DIR}/ntoskrnl/ob/obhandle.c
++    ${REACTOS_SOURCE_DIR}/ntoskrnl/ob/obcallbacks.c
+     ${REACTOS_SOURCE_DIR}/ntoskrnl/ob/obinit.c
+     ${REACTOS_SOURCE_DIR}/ntoskrnl/ob/oblife.c
+     ${REACTOS_SOURCE_DIR}/ntoskrnl/ob/oblink.c
+--- a/ntoskrnl/ntoskrnl.spec
++++ b/ntoskrnl/ntoskrnl.spec
+@@ -906,7 +906,9 @@
+ @ stdcall ObDereferenceObject(ptr)
+ @ stdcall ObDereferenceSecurityDescriptor(ptr long)
+ @ stdcall ObFindHandleForObject(ptr ptr ptr ptr ptr)
++@ stdcall ObGetFilterVersion()
+ @ stdcall ObGetObjectSecurity(ptr ptr ptr)
++@ stdcall ObRegisterCallbacks(ptr ptr)
+ @ stdcall ObInsertObject(ptr ptr long long ptr ptr)
+ @ stdcall ObLogSecurityDescriptor(ptr ptr long)
+ @ stdcall ObMakeTemporaryObject(ptr)
+@@ -921,6 +923,7 @@
+ @ stdcall ObReleaseObjectSecurity(ptr long)
+ @ stdcall ObSetHandleAttributes(ptr ptr long)
+ @ stdcall ObSetSecurityDescriptorInfo(ptr ptr ptr ptr long ptr)
++@ stdcall ObUnRegisterCallbacks(ptr)
+ @ stdcall ObSetSecurityObjectByPointer(ptr long ptr)
+ @ fastcall ObfDereferenceObject(ptr)
+ @ fastcall ObfReferenceObject(ptr)
+@@ -1035,6 +1038,7 @@
+ @ stdcall PsRevertToSelf()
+ @ stdcall PsSetContextThread(ptr ptr long)
+ @ stdcall PsSetCreateProcessNotifyRoutine(ptr long)
++@ stdcall PsSetCreateProcessNotifyRoutineEx(ptr long)
+ @ stdcall PsSetCreateThreadNotifyRoutine(ptr)
+ @ stdcall PsSetJobUIRestrictionsClass(ptr long)
+ @ stdcall PsSetLegoNotifyRoutine(ptr)
+--- a/ntoskrnl/ps/psmgr.c
++++ b/ntoskrnl/ps/psmgr.c
+@@ -356,6 +356,7 @@
+     for (i = 0; i < PSP_MAX_CREATE_PROCESS_NOTIFY; i++)
+     {
+         ExInitializeCallBack(&PspProcessNotifyRoutine[i]);
++        ExInitializeCallBack(&PspProcessNotifyExRoutine[i]);
+     }
+     for (i = 0; i < PSP_MAX_LOAD_IMAGE_NOTIFY; i++)
+     {
+--- a/ntoskrnl/ps/psnotify.c
++++ b/ntoskrnl/ps/psnotify.c
+@@ -20,6 +20,8 @@
+ ULONG PspLoadImageNotifyRoutineCount;
+ EX_CALLBACK PspThreadNotifyRoutine[PSP_MAX_CREATE_THREAD_NOTIFY];
+ EX_CALLBACK PspProcessNotifyRoutine[PSP_MAX_CREATE_PROCESS_NOTIFY];
++EX_CALLBACK PspProcessNotifyExRoutine[PSP_MAX_CREATE_PROCESS_NOTIFY];
++ULONG PspProcessNotifyExRoutineCount;
+ EX_CALLBACK PspLoadImageNotifyRoutine[PSP_MAX_LOAD_IMAGE_NOTIFY];
+ PLEGO_NOTIFY_ROUTINE PspLegoNotifyRoutine;
+ 
+@@ -285,5 +287,70 @@
+     ExFreeCallBack(CallBack);
+     return STATUS_INSUFFICIENT_RESOURCES;
+ }
++
++/*
++ * @implemented
++ */
++NTSTATUS
++NTAPI
++PsSetCreateProcessNotifyRoutineEx(
++    IN PCREATE_PROCESS_NOTIFY_ROUTINE_EX NotifyRoutine,
++    IN BOOLEAN Remove)
++{
++    ULONG i;
++    PEX_CALLBACK_ROUTINE_BLOCK CallBack;
++
++    PAGED_CODE();
++
++    if (!NotifyRoutine)
++        return STATUS_INVALID_PARAMETER;
++
++    if (Remove)
++    {
++        for (i = 0; i < PSP_MAX_CREATE_PROCESS_NOTIFY; i++)
++        {
++            CallBack = ExReferenceCallBackBlock(&PspProcessNotifyExRoutine[i]);
++            if (!CallBack)
++                continue;
++
++            if (ExGetCallBackBlockRoutine(CallBack) == (PVOID)NotifyRoutine)
++            {
++                if (ExCompareExchangeCallBack(&PspProcessNotifyExRoutine[i],
++                                              NULL,
++                                              CallBack))
++                {
++                    InterlockedDecrement((PLONG)&PspProcessNotifyExRoutineCount);
++                    ExDereferenceCallBackBlock(&PspProcessNotifyExRoutine[i],
++                                               CallBack);
++                    ExWaitForCallBacks(CallBack);
++                    ExFreeCallBack(CallBack);
++                    return STATUS_SUCCESS;
++                }
++            }
++
++            ExDereferenceCallBackBlock(&PspProcessNotifyExRoutine[i], CallBack);
++        }
++
++        return STATUS_PROCEDURE_NOT_FOUND;
++    }
++
++    CallBack = ExAllocateCallBack((PVOID)NotifyRoutine, NULL);
++    if (!CallBack)
++        return STATUS_INSUFFICIENT_RESOURCES;
++
++    for (i = 0; i < PSP_MAX_CREATE_PROCESS_NOTIFY; i++)
++    {
++        if (ExCompareExchangeCallBack(&PspProcessNotifyExRoutine[i],
++                                      CallBack,
++                                      NULL))
++        {
++            InterlockedIncrement((PLONG)&PspProcessNotifyExRoutineCount);
++            return STATUS_SUCCESS;
++        }
++    }
++
++    ExFreeCallBack(CallBack);
++    return STATUS_INSUFFICIENT_RESOURCES;
++}
+ 
+ /* EOF */
+--- a/ntoskrnl/include/internal/ps.h
++++ b/ntoskrnl/include/internal/ps.h
+@@ -458,9 +458,11 @@
+ extern PHANDLE_TABLE PspCidTable;
+ extern EX_CALLBACK PspThreadNotifyRoutine[PSP_MAX_CREATE_THREAD_NOTIFY];
+ extern EX_CALLBACK PspProcessNotifyRoutine[PSP_MAX_CREATE_PROCESS_NOTIFY];
++extern EX_CALLBACK PspProcessNotifyExRoutine[PSP_MAX_CREATE_PROCESS_NOTIFY];
+ extern EX_CALLBACK PspLoadImageNotifyRoutine[PSP_MAX_LOAD_IMAGE_NOTIFY];
+ extern PLEGO_NOTIFY_ROUTINE PspLegoNotifyRoutine;
+ extern ULONG PspThreadNotifyRoutineCount, PspProcessNotifyRoutineCount;
++extern ULONG PspProcessNotifyExRoutineCount;
+ extern BOOLEAN PsImageNotifyEnabled;
+ extern PKWIN32_PROCESS_CALLOUT PspW32ProcessCallout;
+ extern PKWIN32_THREAD_CALLOUT PspW32ThreadCallout;
+--- a/ntoskrnl/include/internal/ps_x.h
++++ b/ntoskrnl/include/internal/ps_x.h
+@@ -64,19 +64,54 @@
+ {
+     ULONG i;
+ 
+-    /* Check if we have registered routines */
++    /* Check if we have registered legacy routines */
+     if (PspProcessNotifyRoutineCount)
+     {
+         /* Loop callbacks */
+         for (i = 0; i < PSP_MAX_CREATE_PROCESS_NOTIFY; i++)
+         {
+-            /* Do the callback */
+             ExDoCallBack(&PspProcessNotifyRoutine[i],
+                          CurrentProcess->InheritedFromUniqueProcessId,
+                          CurrentProcess->UniqueProcessId,
+                          (PVOID)(ULONG_PTR)Create);
+         }
+     }
++
++    /*
++     * Ex callbacks have a different ABI. Build only the fields that are
++     * available at this common notification point; unavailable file and
++     * command-line metadata remains NULL rather than fabricated.
++     */
++    if (PspProcessNotifyExRoutineCount)
++    {
++        PS_CREATE_NOTIFY_INFO NotifyInfo;
++
++        RtlZeroMemory(&NotifyInfo, sizeof(NotifyInfo));
++        if (Create)
++        {
++            NotifyInfo.Size = sizeof(NotifyInfo);
++            NotifyInfo.ParentProcessId = CurrentProcess->InheritedFromUniqueProcessId;
++            NotifyInfo.CreationStatus = STATUS_SUCCESS;
++        }
++
++        for (i = 0; i < PSP_MAX_CREATE_PROCESS_NOTIFY; i++)
++        {
++            PEX_CALLBACK_ROUTINE_BLOCK CallbackBlock;
++            PCREATE_PROCESS_NOTIFY_ROUTINE_EX Function;
++
++            CallbackBlock = ExReferenceCallBackBlock(&PspProcessNotifyExRoutine[i]);
++            if (!CallbackBlock)
++                continue;
++
++            Function = (PCREATE_PROCESS_NOTIFY_ROUTINE_EX)
++                       ExGetCallBackBlockRoutine(CallbackBlock);
++            Function(CurrentProcess,
++                     CurrentProcess->UniqueProcessId,
++                     Create ? &NotifyInfo : NULL);
++            ExDereferenceCallBackBlock(&PspProcessNotifyExRoutine[i],
++                                       CallbackBlock);
++        }
++    }
+ }
+ 
+ FORCEINLINE
+--- a/win32ss/reactx/CMakeLists.txt
++++ b/win32ss/reactx/CMakeLists.txt
+@@ -2,3 +2,4 @@
+ add_subdirectory(dxapi)
+ add_subdirectory(dxg)
+ add_subdirectory(dxgthk)
++add_subdirectory(dxgkrnl)
+--- /dev/null
++++ b/win32ss/reactx/dxgkrnl/CMakeLists.txt
+@@ -0,0 +1,12 @@
++list(APPEND SOURCE
++    dxgkrnl.c
++    dxgkrnl.h)
++
++add_library(dxgkrnl MODULE
++    ${SOURCE}
++    dxgkrnl.rc)
++
++set_module_type(dxgkrnl kernelmodedriver)
++add_importlibs(dxgkrnl ntoskrnl hal)
++add_pch(dxgkrnl dxgkrnl.h SOURCE)
++add_cd_file(TARGET dxgkrnl DESTINATION reactos/system32/drivers NO_CAB FOR all)
+--- /dev/null
++++ b/win32ss/reactx/dxgkrnl/dxgkrnl.c
+@@ -0,0 +1,53 @@
++/*
++ * PROJECT:     ReactOS DXGK/WDDM boundary scaffold
++ * LICENSE:     GPL-2.0-or-later
++ */
++
++#include "dxgkrnl.h"
++
++#define NDEBUG
++#include <debug.h>
++
++NTSTATUS
++DxgkScaffoldValidateAllocation(
++    _In_ PDXGK_SCAFFOLD_ALLOCATION_DESC Allocation)
++{
++    if (!Allocation)
++        return STATUS_INVALID_PARAMETER;
++
++    if (Allocation->Size == 0 ||
++        Allocation->Size > DXGK_SCAFFOLD_MAX_ALLOCATION_SIZE)
++        return STATUS_INVALID_PARAMETER;
++
++    if (Allocation->Alignment == 0 ||
++        (Allocation->Alignment & (Allocation->Alignment - 1)) != 0)
++        return STATUS_INVALID_PARAMETER;
++
++    return STATUS_NOT_SUPPORTED;
++}
++
++VOID
++NTAPI
++DxgkScaffoldUnload(
++    _In_ PDRIVER_OBJECT DriverObject)
++{
++    UNREFERENCED_PARAMETER(DriverObject);
++}
++
++NTSTATUS
++NTAPI
++DriverEntry(
++    _In_ PDRIVER_OBJECT DriverObject,
++    _In_ PUNICODE_STRING RegistryPath)
++{
++    UNREFERENCED_PARAMETER(RegistryPath);
++
++    DriverObject->DriverUnload = DxgkScaffoldUnload;
++
++    /*
++     * A WDDM miniport, scheduler, memory manager and present path are not
++     * implemented yet. Do not publish a partial GPU interface to win32k.
++     */
++    DPRINT1("DXGK scaffold present; WDDM adapter start is disabled\n");
++    return STATUS_NOT_SUPPORTED;
++}
+--- /dev/null
++++ b/win32ss/reactx/dxgkrnl/dxgkrnl.h
+@@ -0,0 +1,40 @@
++/*
++ * PROJECT:     ReactOS DXGK/WDDM boundary scaffold
++ * LICENSE:     GPL-2.0-or-later
++ * PURPOSE:     Keep 64-bit adapter/allocation contracts isolated until a
++ *              real scheduler and display miniport are available.
++ */
++#pragma once
++
++#include <ntddk.h>
++
++#define DXGK_SCAFFOLD_INTERFACE_VERSION 0x00010000u
++#define DXGK_SCAFFOLD_MAX_ALLOCATION_SIZE ((ULONGLONG)0x7FFFFFFFFFFFFFFFULL)
++
++typedef ULONGLONG DXGK_ADAPTER_HANDLE;
++typedef ULONGLONG DXGK_ALLOCATION_HANDLE;
++
++typedef struct _DXGK_SCAFFOLD_ALLOCATION_DESC
++{
++    ULONGLONG Size;
++    ULONGLONG Alignment;
++    ULONG Flags;
++    ULONG Reserved;
++} DXGK_SCAFFOLD_ALLOCATION_DESC, *PDXGK_SCAFFOLD_ALLOCATION_DESC;
++
++typedef struct _DXGK_SCAFFOLD_ADAPTER_DESC
++{
++    ULONG Size;
++    ULONG InterfaceVersion;
++    ULONG VendorId;
++    ULONG DeviceId;
++    ULONG RevisionId;
++    ULONG Reserved;
++} DXGK_SCAFFOLD_ADAPTER_DESC, *PDXGK_SCAFFOLD_ADAPTER_DESC;
++
++DRIVER_INITIALIZE DriverEntry;
++DRIVER_UNLOAD DxgkScaffoldUnload;
++
++NTSTATUS
++DxgkScaffoldValidateAllocation(
++    _In_ PDXGK_SCAFFOLD_ALLOCATION_DESC Allocation);
+--- /dev/null
++++ b/win32ss/reactx/dxgkrnl/dxgkrnl.rc
+@@ -0,0 +1,7 @@
++#include <windows.h>
++
++#define REACTOS_VERSION_DLL
++#define REACTOS_STR_FILE_DESCRIPTION  "ReactOS DXGK/WDDM boundary scaffold"
++#define REACTOS_STR_INTERNAL_NAME     "dxgkrnl"
++#define REACTOS_STR_ORIGINAL_FILENAME "dxgkrnl.sys"
++#include <reactos/version.rc>
+--- a/dll/win32/CMakeLists.txt
++++ b/dll/win32/CMakeLists.txt
+@@ -38,6 +38,11 @@
+ add_subdirectory(cryptdll)
+ add_subdirectory(cryptnet)
+ add_subdirectory(cryptui)
++add_subdirectory(d2d1)
++add_subdirectory(dwrite)
++add_subdirectory(d3d11)
++add_subdirectory(d3d12)
++add_subdirectory(vulkan-1)
+ add_subdirectory(dbgeng)
+ add_subdirectory(dbghelp)
+ add_subdirectory(dciman32)
+--- /dev/null
++++ b/dll/win32/d2d1/CMakeLists.txt
+@@ -0,0 +1,12 @@
++spec2def(d2d1.dll d2d1.spec ADD_IMPORTLIB)
++
++list(APPEND SOURCE
++    main.c
++    d2d1_private.h
++    ${CMAKE_CURRENT_BINARY_DIR}/d2d1.def)
++
++add_library(d2d1 MODULE ${SOURCE})
++set_module_type(d2d1 win32dll ENTRYPOINT 0)
++target_link_libraries(d2d1 crtheap)
++add_importlibs(d2d1 kernel32 ntdll)
++add_cd_file(TARGET d2d1 DESTINATION reactos/system32 FOR all)
+--- /dev/null
++++ b/dll/win32/d2d1/d2d1.rc
+@@ -0,0 +1,7 @@
++#include <windows.h>
++
++#define REACTOS_VERSION_DLL
++#define REACTOS_STR_FILE_DESCRIPTION  "ReactOS Direct2D compatibility scaffold"
++#define REACTOS_STR_INTERNAL_NAME     "d2d1"
++#define REACTOS_STR_ORIGINAL_FILENAME "d2d1.dll"
++#include <reactos/version.rc>
+--- /dev/null
++++ b/dll/win32/d2d1/d2d1.spec
+@@ -0,0 +1 @@
++@ stdcall D2D1CreateFactory(long ptr ptr ptr)
+--- /dev/null
++++ b/dll/win32/d2d1/d2d1_private.h
+@@ -0,0 +1,15 @@
++/*
++ * PROJECT:     ReactOS Direct2D compatibility scaffold
++ * LICENSE:     GPL-2.0-or-later
++ * PURPOSE:     ABI boundary until a complete Direct2D implementation exists.
++ */
++#pragma once
++
++#include <windows.h>
++
++HRESULT WINAPI
++D2D1CreateFactory(
++    _In_ UINT FactoryType,
++    _In_ REFIID Riid,
++    _In_opt_ const void *FactoryOptions,
++    _Out_ void **Factory);
+--- /dev/null
++++ b/dll/win32/d2d1/main.c
+@@ -0,0 +1,24 @@
++/*
++ * PROJECT:     ReactOS Direct2D compatibility scaffold
++ * LICENSE:     GPL-2.0-or-later
++ */
++
++#include "d2d1_private.h"
++
++HRESULT WINAPI
++D2D1CreateFactory(
++    UINT FactoryType,
++    REFIID Riid,
++    const void *FactoryOptions,
++    void **Factory)
++{
++    UNREFERENCED_PARAMETER(FactoryType);
++    UNREFERENCED_PARAMETER(Riid);
++    UNREFERENCED_PARAMETER(FactoryOptions);
++
++    if (!Factory)
++        return E_INVALIDARG;
++
++    *Factory = NULL;
++    return E_NOTIMPL;
++}
+--- /dev/null
++++ b/dll/win32/dwrite/CMakeLists.txt
+@@ -0,0 +1,12 @@
++spec2def(dwrite.dll dwrite.spec ADD_IMPORTLIB)
++
++list(APPEND SOURCE
++    main.c
++    dwrite_private.h
++    ${CMAKE_CURRENT_BINARY_DIR}/dwrite.def)
++
++add_library(dwrite MODULE ${SOURCE})
++set_module_type(dwrite win32dll ENTRYPOINT 0)
++target_link_libraries(dwrite crtheap)
++add_importlibs(dwrite kernel32 ntdll)
++add_cd_file(TARGET dwrite DESTINATION reactos/system32 FOR all)
+--- /dev/null
++++ b/dll/win32/dwrite/dwrite.rc
+@@ -0,0 +1,7 @@
++#include <windows.h>
++
++#define REACTOS_VERSION_DLL
++#define REACTOS_STR_FILE_DESCRIPTION  "ReactOS DirectWrite compatibility scaffold"
++#define REACTOS_STR_INTERNAL_NAME     "dwrite"
++#define REACTOS_STR_ORIGINAL_FILENAME "dwrite.dll"
++#include <reactos/version.rc>
+--- /dev/null
++++ b/dll/win32/dwrite/dwrite.spec
+@@ -0,0 +1 @@
++@ stdcall DWriteCreateFactory(long ptr ptr)
+--- /dev/null
++++ b/dll/win32/dwrite/dwrite_private.h
+@@ -0,0 +1,14 @@
++/*
++ * PROJECT:     ReactOS DirectWrite compatibility scaffold
++ * LICENSE:     GPL-2.0-or-later
++ * PURPOSE:     ABI boundary until a complete text layout engine exists.
++ */
++#pragma once
++
++#include <windows.h>
++
++HRESULT WINAPI
++DWriteCreateFactory(
++    _In_ UINT FactoryType,
++    _In_ REFIID Riid,
++    _Out_ void **Factory);
+--- /dev/null
++++ b/dll/win32/dwrite/main.c
+@@ -0,0 +1,22 @@
++/*
++ * PROJECT:     ReactOS DirectWrite compatibility scaffold
++ * LICENSE:     GPL-2.0-or-later
++ */
++
++#include "dwrite_private.h"
++
++HRESULT WINAPI
++DWriteCreateFactory(
++    UINT FactoryType,
++    REFIID Riid,
++    void **Factory)
++{
++    UNREFERENCED_PARAMETER(FactoryType);
++    UNREFERENCED_PARAMETER(Riid);
++
++    if (!Factory)
++        return E_INVALIDARG;
++
++    *Factory = NULL;
++    return E_NOTIMPL;
++}
+--- /dev/null
++++ b/dll/win32/d3d11/CMakeLists.txt
+@@ -0,0 +1,12 @@
++spec2def(d3d11.dll d3d11.spec ADD_IMPORTLIB)
++
++list(APPEND SOURCE
++    main.c
++    d3d11_private.h
++    ${CMAKE_CURRENT_BINARY_DIR}/d3d11.def)
++
++add_library(d3d11 MODULE ${SOURCE})
++set_module_type(d3d11 win32dll ENTRYPOINT 0)
++target_link_libraries(d3d11 crtheap)
++add_importlibs(d3d11 kernel32 ntdll)
++add_cd_file(TARGET d3d11 DESTINATION reactos/system32 FOR all)
+--- /dev/null
++++ b/dll/win32/d3d11/d3d11.rc
+@@ -0,0 +1,7 @@
++#include <windows.h>
++
++#define REACTOS_VERSION_DLL
++#define REACTOS_STR_FILE_DESCRIPTION  "ReactOS Direct3D 11 compatibility scaffold"
++#define REACTOS_STR_INTERNAL_NAME     "d3d11"
++#define REACTOS_STR_ORIGINAL_FILENAME "d3d11.dll"
++#include <reactos/version.rc>
+--- /dev/null
++++ b/dll/win32/d3d11/d3d11.spec
+@@ -0,0 +1 @@
++@ stdcall D3D11CreateDevice(ptr long ptr long ptr long long ptr ptr ptr)
+--- /dev/null
++++ b/dll/win32/d3d11/d3d11_private.h
+@@ -0,0 +1,20 @@
++/*
++ * PROJECT:     ReactOS Direct3D 11 compatibility scaffold
++ * LICENSE:     GPL-2.0-or-later
++ */
++#pragma once
++
++#include <windows.h>
++
++HRESULT WINAPI
++D3D11CreateDevice(
++    _In_opt_ void *Adapter,
++    _In_ UINT DriverType,
++    _In_opt_ HMODULE Software,
++    _In_ UINT Flags,
++    _In_opt_ const void *FeatureLevels,
++    _In_ UINT FeatureLevelsCount,
++    _In_ UINT SDKVersion,
++    _Out_opt_ void **Device,
++    _Out_opt_ void *FeatureLevel,
++    _Out_opt_ void **ImmediateContext);
+--- /dev/null
++++ b/dll/win32/d3d11/main.c
+@@ -0,0 +1,40 @@
++/*
++ * PROJECT:     ReactOS Direct3D 11 compatibility scaffold
++ * LICENSE:     GPL-2.0-or-later
++ */
++
++#include "d3d11_private.h"
++
++#ifndef DXGI_ERROR_UNSUPPORTED
++#define DXGI_ERROR_UNSUPPORTED ((HRESULT)0x887A0004L)
++#endif
++
++HRESULT WINAPI
++D3D11CreateDevice(
++    void *Adapter,
++    UINT DriverType,
++    HMODULE Software,
++    UINT Flags,
++    const void *FeatureLevels,
++    UINT FeatureLevelsCount,
++    UINT SDKVersion,
++    void **Device,
++    void *FeatureLevel,
++    void **ImmediateContext)
++{
++    UNREFERENCED_PARAMETER(Adapter);
++    UNREFERENCED_PARAMETER(DriverType);
++    UNREFERENCED_PARAMETER(Software);
++    UNREFERENCED_PARAMETER(Flags);
++    UNREFERENCED_PARAMETER(FeatureLevels);
++    UNREFERENCED_PARAMETER(FeatureLevelsCount);
++    UNREFERENCED_PARAMETER(SDKVersion);
++    UNREFERENCED_PARAMETER(FeatureLevel);
++
++    if (Device)
++        *Device = NULL;
++    if (ImmediateContext)
++        *ImmediateContext = NULL;
++
++    return DXGI_ERROR_UNSUPPORTED;
++}
+--- /dev/null
++++ b/dll/win32/d3d12/CMakeLists.txt
+@@ -0,0 +1,12 @@
++spec2def(d3d12.dll d3d12.spec ADD_IMPORTLIB)
++
++list(APPEND SOURCE
++    main.c
++    d3d12_private.h
++    ${CMAKE_CURRENT_BINARY_DIR}/d3d12.def)
++
++add_library(d3d12 MODULE ${SOURCE})
++set_module_type(d3d12 win32dll ENTRYPOINT 0)
++target_link_libraries(d3d12 crtheap)
++add_importlibs(d3d12 kernel32 ntdll)
++add_cd_file(TARGET d3d12 DESTINATION reactos/system32 FOR all)
+--- /dev/null
++++ b/dll/win32/d3d12/d3d12.rc
+@@ -0,0 +1,7 @@
++#include <windows.h>
++
++#define REACTOS_VERSION_DLL
++#define REACTOS_STR_FILE_DESCRIPTION  "ReactOS Direct3D 12 compatibility scaffold"
++#define REACTOS_STR_INTERNAL_NAME     "d3d12"
++#define REACTOS_STR_ORIGINAL_FILENAME "d3d12.dll"
++#include <reactos/version.rc>
+--- /dev/null
++++ b/dll/win32/d3d12/d3d12.spec
+@@ -0,0 +1 @@
++@ stdcall D3D12CreateDevice(ptr long ptr ptr)
+--- /dev/null
++++ b/dll/win32/d3d12/d3d12_private.h
+@@ -0,0 +1,14 @@
++/*
++ * PROJECT:     ReactOS Direct3D 12 compatibility scaffold
++ * LICENSE:     GPL-2.0-or-later
++ */
++#pragma once
++
++#include <windows.h>
++
++HRESULT WINAPI
++D3D12CreateDevice(
++    _In_opt_ void *Adapter,
++    _In_ UINT MinimumFeatureLevel,
++    _In_ REFIID Riid,
++    _Out_ void **Device);
+--- /dev/null
++++ b/dll/win32/d3d12/main.c
+@@ -0,0 +1,28 @@
++/*
++ * PROJECT:     ReactOS Direct3D 12 compatibility scaffold
++ * LICENSE:     GPL-2.0-or-later
++ */
++
++#include "d3d12_private.h"
++
++#ifndef DXGI_ERROR_UNSUPPORTED
++#define DXGI_ERROR_UNSUPPORTED ((HRESULT)0x887A0004L)
++#endif
++
++HRESULT WINAPI
++D3D12CreateDevice(
++    void *Adapter,
++    UINT MinimumFeatureLevel,
++    REFIID Riid,
++    void **Device)
++{
++    UNREFERENCED_PARAMETER(Adapter);
++    UNREFERENCED_PARAMETER(MinimumFeatureLevel);
++    UNREFERENCED_PARAMETER(Riid);
++
++    if (!Device)
++        return E_INVALIDARG;
++
++    *Device = NULL;
++    return DXGI_ERROR_UNSUPPORTED;
++}
+--- /dev/null
++++ b/dll/win32/vulkan-1/CMakeLists.txt
+@@ -0,0 +1,12 @@
++spec2def(vulkan-1.dll vulkan-1.spec ADD_IMPORTLIB)
++
++list(APPEND SOURCE
++    main.c
++    vulkan_private.h
++    ${CMAKE_CURRENT_BINARY_DIR}/vulkan-1.def)
++
++add_library(vulkan-1 MODULE ${SOURCE})
++set_module_type(vulkan-1 win32dll ENTRYPOINT 0)
++target_link_libraries(vulkan-1 crtheap)
++add_importlibs(vulkan-1 kernel32 ntdll)
++add_cd_file(TARGET vulkan-1 DESTINATION reactos/system32 FOR all)
+--- /dev/null
++++ b/dll/win32/vulkan-1/vulkan-1.rc
+@@ -0,0 +1,7 @@
++#include <windows.h>
++
++#define REACTOS_VERSION_DLL
++#define REACTOS_STR_FILE_DESCRIPTION  "ReactOS Vulkan loader compatibility scaffold"
++#define REACTOS_STR_INTERNAL_NAME     "vulkan-1"
++#define REACTOS_STR_ORIGINAL_FILENAME "vulkan-1.dll"
++#include <reactos/version.rc>
+--- /dev/null
++++ b/dll/win32/vulkan-1/vulkan-1.spec
+@@ -0,0 +1,3 @@
++@ stdcall vkCreateInstance(ptr ptr ptr)
++@ stdcall vkGetInstanceProcAddr(ptr str)
++@ stdcall vkGetDeviceProcAddr(ptr str)
+--- /dev/null
++++ b/dll/win32/vulkan-1/vulkan_private.h
+@@ -0,0 +1,22 @@
++/*
++ * PROJECT:     ReactOS Vulkan loader compatibility scaffold
++ * LICENSE:     GPL-2.0-or-later
++ */
++#pragma once
++
++#include <windows.h>
++
++typedef INT32 VK_RESULT;
++#define VK_SUCCESS 0
++#define VK_ERROR_INCOMPATIBLE_DRIVER (-9)
++
++typedef void *(WINAPI *VK_PROC_ADDRESS)(void);
++
++VK_RESULT WINAPI
++vkCreateInstance(
++    _In_opt_ const void *CreateInfo,
++    _In_opt_ const void *Allocator,
++    _Out_ void **Instance);
++
++VK_PROC_ADDRESS WINAPI vkGetInstanceProcAddr(_In_opt_ void *Instance, _In_opt_ const char *Name);
++VK_PROC_ADDRESS WINAPI vkGetDeviceProcAddr(_In_opt_ void *Device, _In_opt_ const char *Name);
+--- /dev/null
++++ b/dll/win32/vulkan-1/main.c
+@@ -0,0 +1,51 @@
++/*
++ * PROJECT:     ReactOS Vulkan loader compatibility scaffold
++ * LICENSE:     GPL-2.0-or-later
++ */
++
++#include "vulkan_private.h"
++#include <string.h>
++
++VK_RESULT WINAPI
++vkCreateInstance(
++    const void *CreateInfo,
++    const void *Allocator,
++    void **Instance)
++{
++    UNREFERENCED_PARAMETER(CreateInfo);
++    UNREFERENCED_PARAMETER(Allocator);
++
++    if (!Instance)
++        return VK_ERROR_INCOMPATIBLE_DRIVER;
++
++    *Instance = NULL;
++    return VK_ERROR_INCOMPATIBLE_DRIVER;
++}
++
++static VK_PROC_ADDRESS
++vulkan_proc_address(_In_opt_ const char *Name)
++{
++    if (!Name)
++        return NULL;
++    if (!strcmp(Name, "vkCreateInstance"))
++        return (VK_PROC_ADDRESS)vkCreateInstance;
++    if (!strcmp(Name, "vkGetInstanceProcAddr"))
++        return (VK_PROC_ADDRESS)vkGetInstanceProcAddr;
++    if (!strcmp(Name, "vkGetDeviceProcAddr"))
++        return (VK_PROC_ADDRESS)vkGetDeviceProcAddr;
++    return NULL;
++}
++
++VK_PROC_ADDRESS WINAPI
++vkGetInstanceProcAddr(void *Instance, const char *Name)
++{
++    UNREFERENCED_PARAMETER(Instance);
++    return vulkan_proc_address(Name);
++}
++
++VK_PROC_ADDRESS WINAPI
++vkGetDeviceProcAddr(void *Device, const char *Name)
++{
++    UNREFERENCED_PARAMETER(Device);
++    return vulkan_proc_address(Name);
++}

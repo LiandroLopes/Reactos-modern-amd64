@@ -1,0 +1,16 @@
+--- /home/ubuntu/work/reactos-audit/phase7/original/winldr.h	2026-08-19 22:13:36.185721194 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/boot/freeldr/freeldr/ntldr/winldr.h	2026-08-19 22:09:50.481982433 +0000
+@@ -140,8 +140,13 @@
+     _In_ PCSTR SystemPartition,
+     _In_ PCSTR BootPath);
+ 
++#if defined(_M_AMD64)
++BOOLEAN
++WinLdrSetupMachineDependent(PLOADER_PARAMETER_BLOCK LoaderBlock);
++#else
+ VOID
+ WinLdrSetupMachineDependent(PLOADER_PARAMETER_BLOCK LoaderBlock);
++#endif
+ 
+ VOID
+ WinLdrSetProcessorContext(

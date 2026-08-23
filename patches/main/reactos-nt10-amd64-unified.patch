@@ -1,0 +1,2636 @@
+--- a/boot/freeldr/freeldr/ntldr/arch/amd64/winldr.c
++++ b/boot/freeldr/freeldr/ntldr/arch/amd64/winldr.c
+@@ -24,8 +24,68 @@
+ //PHARDWARE_PTE HalPageTable;
+ 
+ PVOID GdtIdt;
+-PFN_NUMBER SharedUserDataPfn;
+-ULONG_PTR TssBasePage;
++ULONG64 SharedUserDataPfn;
++ULONG64 TssBasePage;
++
++/* The current AMD64 PTE layout exposes 28 PFN bits. Keep this limit explicit
++ * until the loader and the kernel PFN database are upgraded together. */
++#define MEMP_MAX_PFN ((ULONG64)0x0FFFFFFF)
++#define MEMP_PTE_COUNT 512
++#define MEMP_VA_MASK ((ULONG64)0x0000FFFFFFFFFFFFULL)
++#define MEMP_VA_SIGN_BIT ((ULONG64)0x0000800000000000ULL)
++
++static
++BOOLEAN
++MempIsCanonicalAddress(ULONG64 Address)
++{
++    ULONG64 UpperBits;
++
++    UpperBits = Address & ~MEMP_VA_MASK;
++    if (Address & MEMP_VA_SIGN_BIT)
++        return (UpperBits == ~MEMP_VA_MASK);
++
++    return (UpperBits == 0);
++}
++
++static
++BOOLEAN
++MempPhysicalAddressToPfn(ULONG64 PhysicalAddress,
++                         PULONG64 PageFrameNumber)
++{
++    ULONG64 Pfn;
++
++    if (!PageFrameNumber ||
++        (PhysicalAddress & (PAGE_SIZE - 1)) != 0)
++    {
++        return FALSE;
++    }
++
++    Pfn = PhysicalAddress >> PAGE_SHIFT;
++    if (Pfn > MEMP_MAX_PFN)
++        return FALSE;
++
++    *PageFrameNumber = Pfn;
++    return TRUE;
++}
++
++static
++BOOLEAN
++MempPointerToPfn(PVOID Address,
++                 PULONG64 PageFrameNumber)
++{
++    return MempPhysicalAddressToPfn((ULONG64)(ULONG_PTR)Address,
++                                     PageFrameNumber);
++}
++
++static
++PVOID
++MempPfnToPointer(ULONG64 PageFrameNumber)
++{
++    if (PageFrameNumber > MEMP_MAX_PFN)
++        return NULL;
++
++    return (PVOID)(ULONG_PTR)(PageFrameNumber << PAGE_SHIFT);
++}
+ 
+ /* FUNCTIONS **************************************************************/
+ 
+@@ -33,13 +93,17 @@
+ BOOLEAN
+ MempAllocatePageTables(VOID)
+ {
++    ULONG64 PageFrameNumber;
++
+     TRACE(">>> MempAllocatePageTables\n");
+ 
+     /* Allocate a page for the PML4 */
+     PxeBase = MmAllocateMemoryWithType(PAGE_SIZE, LoaderMemoryData);
+-    if (!PxeBase)
++    if (!PxeBase ||
++        !MempPointerToPfn(PxeBase, &PageFrameNumber))
+     {
+-        ERR("failed to allocate PML4\n");
++        ERR("failed to allocate an aligned, representable PML4\n");
++        PxeBase = NULL;
+         return FALSE;
+     }
+ 
+@@ -53,7 +117,7 @@
+      * virtual address 0xfffff6fb7dbedf68 */
+     PxeBase[VAtoPXI(PXE_BASE)].Valid = 1;
+     PxeBase[VAtoPXI(PXE_BASE)].Write = 1;
+-    PxeBase[VAtoPXI(PXE_BASE)].PageFrameNumber = PtrToPfn(PxeBase);
++    PxeBase[VAtoPXI(PXE_BASE)].PageFrameNumber = PageFrameNumber;
+ 
+     // FIXME: map PDE's for hals memory mapping
+ 
+@@ -67,24 +131,31 @@
+ MempGetOrCreatePageDir(PHARDWARE_PTE PdeBase, ULONG Index)
+ {
+     PHARDWARE_PTE SubDir;
++    ULONG64 PageFrameNumber;
+ 
+-    if (!PdeBase)
++    if (!PdeBase || Index >= MEMP_PTE_COUNT)
+         return NULL;
+ 
+     if (!PdeBase[Index].Valid)
+     {
+         SubDir = MmAllocateMemoryWithType(PAGE_SIZE, LoaderMemoryData);
+-        if (!SubDir)
++        if (!SubDir ||
++            !MempPointerToPfn(SubDir, &PageFrameNumber))
++        {
++            ERR("failed to allocate page directory %lu\n", Index);
+             return NULL;
++        }
++
+         RtlZeroMemory(SubDir, PAGE_SIZE);
+-        PdeBase[Index].PageFrameNumber = PtrToPfn(SubDir);
++        PdeBase[Index].PageFrameNumber = PageFrameNumber;
+         PdeBase[Index].Valid = 1;
+         PdeBase[Index].Write = 1;
+     }
+     else
+     {
+-        SubDir = (PVOID)((ULONG64)(PdeBase[Index].PageFrameNumber) * PAGE_SIZE);
++        SubDir = MempPfnToPointer(PdeBase[Index].PageFrameNumber);
+     }
++
+     return SubDir;
+ }
+ 
+@@ -93,8 +164,19 @@
+ MempMapSinglePage(ULONG64 VirtualAddress, ULONG64 PhysicalAddress)
+ {
+     PHARDWARE_PTE PpeBase, PdeBase, PteBase;
++    ULONG64 PageFrameNumber;
+     ULONG Index;
+ 
++    if (!PxeBase ||
++        !MempIsCanonicalAddress(VirtualAddress) ||
++        (VirtualAddress & (PAGE_SIZE - 1)) != 0 ||
++        !MempPhysicalAddressToPfn(PhysicalAddress, &PageFrameNumber))
++    {
++        ERR("invalid page mapping VA=0x%I64x PA=0x%I64x\n",
++            VirtualAddress, PhysicalAddress);
++        return FALSE;
++    }
++
+     PpeBase = MempGetOrCreatePageDir(PxeBase, VAtoPXI(VirtualAddress));
+     PdeBase = MempGetOrCreatePageDir(PpeBase, VAtoPPI(VirtualAddress));
+     PteBase = MempGetOrCreatePageDir(PdeBase, VAtoPDI(VirtualAddress));
+@@ -106,15 +188,18 @@
+     }
+ 
+     Index = VAtoPTI(VirtualAddress);
++    if (Index >= MEMP_PTE_COUNT)
++        return FALSE;
++
+     if (PteBase[Index].Valid)
+     {
+-        ERR("!!!Already mapped %ld\n", Index);
++        ERR("!!!Already mapped %lu\n", Index);
+         return FALSE;
+     }
+ 
+     PteBase[Index].Valid = 1;
+     PteBase[Index].Write = 1;
+-    PteBase[Index].PageFrameNumber = PhysicalAddress / PAGE_SIZE;
++    PteBase[Index].PageFrameNumber = PageFrameNumber;
+ 
+     return TRUE;
+ }
+@@ -123,28 +208,43 @@
+ MempIsPageMapped(PVOID VirtualAddress)
+ {
+     PHARDWARE_PTE PpeBase, PdeBase, PteBase;
++    ULONG64 Address;
+     ULONG Index;
+ 
+-    Index = VAtoPXI(VirtualAddress);
+-    if (!PxeBase[Index].Valid)
++    Address = (ULONG64)(ULONG_PTR)VirtualAddress;
++    if (!PxeBase ||
++        !MempIsCanonicalAddress(Address) ||
++        (Address & (PAGE_SIZE - 1)) != 0)
++    {
+         return FALSE;
++    }
+ 
+-    PpeBase = (PVOID)((ULONG64)(PxeBase[Index].PageFrameNumber) * PAGE_SIZE);
+-    Index = VAtoPPI(VirtualAddress);
+-    if (!PpeBase[Index].Valid)
++    Index = VAtoPXI(Address);
++    if (Index >= MEMP_PTE_COUNT || !PxeBase[Index].Valid)
+         return FALSE;
+ 
+-    PdeBase = (PVOID)((ULONG64)(PpeBase[Index].PageFrameNumber) * PAGE_SIZE);
+-    Index = VAtoPDI(VirtualAddress);
+-    if (!PdeBase[Index].Valid)
++    PpeBase = MempPfnToPointer(PxeBase[Index].PageFrameNumber);
++    if (!PpeBase)
+         return FALSE;
+ 
+-    PteBase = (PVOID)((ULONG64)(PdeBase[Index].PageFrameNumber) * PAGE_SIZE);
+-    Index = VAtoPTI(VirtualAddress);
+-    if (!PteBase[Index].Valid)
++    Index = VAtoPPI(Address);
++    if (Index >= MEMP_PTE_COUNT || !PpeBase[Index].Valid)
+         return FALSE;
+ 
+-    return TRUE;
++    PdeBase = MempPfnToPointer(PpeBase[Index].PageFrameNumber);
++    if (!PdeBase)
++        return FALSE;
++
++    Index = VAtoPDI(Address);
++    if (Index >= MEMP_PTE_COUNT || !PdeBase[Index].Valid)
++        return FALSE;
++
++    PteBase = MempPfnToPointer(PdeBase[Index].PageFrameNumber);
++    if (!PteBase)
++        return FALSE;
++
++    Index = VAtoPTI(Address);
++    return (Index < MEMP_PTE_COUNT && PteBase[Index].Valid);
+ }
+ 
+ static
+@@ -153,17 +253,40 @@
+ {
+     PFN_NUMBER i;
+ 
++    if ((VirtualAddress & (PAGE_SIZE - 1)) != 0 ||
++        (PhysicalAddress & (PAGE_SIZE - 1)) != 0 ||
++        !MempIsCanonicalAddress(VirtualAddress) ||
++        (PhysicalAddress >> PAGE_SHIFT) > MEMP_MAX_PFN)
++    {
++        ERR("invalid page range VA=0x%I64x PA=0x%I64x\n",
++            VirtualAddress, PhysicalAddress);
++        return 0;
++    }
++
+     for (i = 0; i < cPages; i++)
+     {
+         if (!MempMapSinglePage(VirtualAddress, PhysicalAddress))
+         {
+-            ERR("Failed to map page %ld from %p to %p\n",
+-                    i, (PVOID)VirtualAddress, (PVOID)PhysicalAddress);
++            ERR("Failed to map page %I64u from 0x%I64x to 0x%I64x\n",
++                (ULONG64)i, VirtualAddress, PhysicalAddress);
+             return i;
+         }
+-        VirtualAddress += PAGE_SIZE;
+-        PhysicalAddress += PAGE_SIZE;
++
++        if (i + 1 < cPages)
++        {
++            if (VirtualAddress > ~(ULONG64)0 - PAGE_SIZE ||
++                (PhysicalAddress >> PAGE_SHIFT) >= MEMP_MAX_PFN)
++            {
++                ERR("page range overflow after %I64u pages\n",
++                    (ULONG64)i + 1);
++                return i + 1;
++            }
++
++            VirtualAddress += PAGE_SIZE;
++            PhysicalAddress += PAGE_SIZE;
++        }
+     }
++
+     return i;
+ }
+ 
+@@ -172,28 +295,50 @@
+                 IN PFN_NUMBER NumberOfPages,
+                 IN BOOLEAN KernelMapping)
+ {
+-    TRACE(">>> MempSetupPaging(0x%lx, %ld, %p)\n",
+-            StartPage, NumberOfPages, StartPage * PAGE_SIZE + KSEG0_BASE);
++    ULONG64 PhysicalAddress;
++    ULONG64 KernelAddress;
++
++    if (!NumberOfPages ||
++        StartPage > MEMP_MAX_PFN ||
++        NumberOfPages > (MEMP_MAX_PFN - StartPage + 1))
++    {
++        ERR("invalid paging range PFN=0x%I64x count=%I64u\n",
++            (ULONG64)StartPage, (ULONG64)NumberOfPages);
++        return FALSE;
++    }
++
++    PhysicalAddress = (ULONG64)StartPage << PAGE_SHIFT;
++    if (PhysicalAddress > ~(ULONG64)0 - (ULONG64)KSEG0_BASE)
++    {
++        ERR("kernel mapping address overflow for PFN=0x%I64x\n",
++            (ULONG64)StartPage);
++        return FALSE;
++    }
++    KernelAddress = PhysicalAddress + (ULONG64)KSEG0_BASE;
++
++    TRACE(">>> MempSetupPaging(0x%I64x, %I64u, 0x%I64x)\n",
++          PhysicalAddress, (ULONG64)NumberOfPages, KernelAddress);
+ 
+     /* Identity mapping */
+-    if (MempMapRangeOfPages(StartPage * PAGE_SIZE,
+-                            StartPage * PAGE_SIZE,
++    if (MempMapRangeOfPages(PhysicalAddress,
++                            PhysicalAddress,
+                             NumberOfPages) != NumberOfPages)
+     {
+-        ERR("Failed to map pages %ld, %ld\n",
+-                StartPage, NumberOfPages);
++        ERR("Failed to map pages %I64u, %I64u\n",
++            (ULONG64)StartPage, (ULONG64)NumberOfPages);
+         return FALSE;
+     }
+ 
+     /* Kernel mapping */
+     if (KernelMapping)
+     {
+-        if (MempMapRangeOfPages(StartPage * PAGE_SIZE + KSEG0_BASE,
+-                                StartPage * PAGE_SIZE,
++        if (!MempIsCanonicalAddress(KernelAddress) ||
++            MempMapRangeOfPages(KernelAddress,
++                                PhysicalAddress,
+                                 NumberOfPages) != NumberOfPages)
+         {
+-            ERR("Failed to map pages %ld, %ld\n",
+-                    StartPage, NumberOfPages);
++            ERR("Failed to map kernel pages %I64u, %I64u\n",
++                (ULONG64)StartPage, (ULONG64)NumberOfPages);
+             return FALSE;
+         }
+     }
+@@ -208,7 +353,7 @@
+ }
+ 
+ static
+-VOID
++BOOLEAN
+ WinLdrpMapApic(VOID)
+ {
+     BOOLEAN LocalAPIC;
+@@ -226,18 +371,17 @@
+     if (!LocalAPIC)
+     {
+         WARN("No APIC found.\n");
+-        return;
++        return TRUE;
+     }
+ 
+-    /* Read the APIC Address */
++    /* Read the complete APIC physical address; do not truncate LowPart. */
+     MsrValue.QuadPart = __readmsr(0x1B);
+-    APICAddress = (MsrValue.LowPart & 0xFFFFF000);
++    APICAddress = (ULONG64)MsrValue.QuadPart & ~((ULONG64)PAGE_SIZE - 1);
+ 
+-    TRACE("Local APIC detected at address 0x%x\n",
+-        APICAddress);
++    TRACE("Local APIC detected at address 0x%I64x\n", APICAddress);
+ 
+     /* Map it */
+-    MempMapSinglePage(APIC_BASE, APICAddress);
++    return MempMapSinglePage(APIC_BASE, APICAddress);
+ }
+ 
+ static
+@@ -247,20 +391,31 @@
+     PHARDWARE_PTE PpeBase, PdeBase;
+ 
+     /* Map KI_USER_SHARED_DATA */
+-    if (!MempMapSinglePage(KI_USER_SHARED_DATA, SharedUserDataPfn * PAGE_SIZE))
++    if (!MempMapSinglePage(KI_USER_SHARED_DATA,
++                           SharedUserDataPfn << PAGE_SHIFT))
+     {
+         ERR("Could not map KI_USER_SHARED_DATA\n");
+         return FALSE;
+     }
+ 
+     /* Map the APIC page */
+-    WinLdrpMapApic();
++    if (!WinLdrpMapApic())
++    {
++        ERR("Could not map the local APIC page\n");
++        return FALSE;
++    }
+ 
+     /* Map the page tables for 4 MB HAL address space. */
+     PpeBase = MempGetOrCreatePageDir(PxeBase, VAtoPXI(MM_HAL_VA_START));
+     PdeBase = MempGetOrCreatePageDir(PpeBase, VAtoPPI(MM_HAL_VA_START));
+-    MempGetOrCreatePageDir(PdeBase, VAtoPDI(MM_HAL_VA_START));
+-    MempGetOrCreatePageDir(PdeBase, VAtoPDI(MM_HAL_VA_START + 2 * 1024 * 1024));
++    if (!PdeBase ||
++        !MempGetOrCreatePageDir(PdeBase, VAtoPDI(MM_HAL_VA_START)) ||
++        !MempGetOrCreatePageDir(PdeBase,
++                                VAtoPDI(MM_HAL_VA_START + 2 * 1024 * 1024)))
++    {
++        ERR("Could not create HAL page tables\n");
++        return FALSE;
++    }
+ 
+     return TRUE;
+ }
+@@ -371,52 +526,73 @@
+     TRACE("leave WinLdrSetProcessorContext\n");
+ }
+ 
+-void WinLdrSetupMachineDependent(PLOADER_PARAMETER_BLOCK LoaderBlock)
++BOOLEAN
++WinLdrSetupMachineDependent(PLOADER_PARAMETER_BLOCK LoaderBlock)
+ {
+-    PVOID SharedUserDataAddress = NULL;
+-    ULONG_PTR Tss = 0;
++    PVOID SharedUserDataAddress;
++    PVOID TssAddress;
++    ULONG64 PageFrameNumber;
+     ULONG BlockSize, NumPages;
+ 
++    if (!LoaderBlock)
++        return FALSE;
++
+     LoaderBlock->u.I386.CommonDataArea = (PVOID)DbgPrint; // HACK
+     LoaderBlock->u.I386.MachineType = MACHINE_TYPE_ISA;
+ 
+     /* Allocate 1 page for SharedUserData */
+-    SharedUserDataAddress = MmAllocateMemoryWithType(MM_PAGE_SIZE, LoaderStartupPcrPage);
+-    SharedUserDataPfn = (ULONG_PTR)SharedUserDataAddress >> MM_PAGE_SHIFT;
+-    if (SharedUserDataAddress == NULL)
++    SharedUserDataAddress = MmAllocateMemoryWithType(MM_PAGE_SIZE,
++                                                     LoaderStartupPcrPage);
++    if (!SharedUserDataAddress ||
++        !MempPointerToPfn(SharedUserDataAddress, &PageFrameNumber))
+     {
+-        UiMessageBox("Can't allocate SharedUserData page.");
+-        return;
++        UiMessageBox("Can't allocate an aligned SharedUserData page.");
++        return FALSE;
+     }
++    SharedUserDataPfn = PageFrameNumber;
+     RtlZeroMemory(SharedUserDataAddress, MM_PAGE_SIZE);
+ 
+     /* Allocate TSS */
+     BlockSize = (sizeof(KTSS) + MM_PAGE_SIZE) & ~(MM_PAGE_SIZE - 1);
+-    Tss = (ULONG_PTR)MmAllocateMemoryWithType(BlockSize, LoaderMemoryData);
+-    TssBasePage = Tss >> MM_PAGE_SHIFT;
++    TssAddress = MmAllocateMemoryWithType(BlockSize, LoaderMemoryData);
++    if (!TssAddress ||
++        !MempPointerToPfn(TssAddress, &TssBasePage))
++    {
++        UiMessageBox("Can't allocate an aligned TSS.");
++        return FALSE;
++    }
+ 
+     /* Allocate space for new GDT + IDT */
+     BlockSize = NUM_GDT * sizeof(KGDTENTRY) + NUM_IDT * sizeof(KIDTENTRY);
+     NumPages = (BlockSize + MM_PAGE_SIZE - 1) >> MM_PAGE_SHIFT;
+-    GdtIdt = (PKGDTENTRY)MmAllocateMemoryWithType(NumPages * MM_PAGE_SIZE, LoaderMemoryData);
+-    if (GdtIdt == NULL)
++    GdtIdt = MmAllocateMemoryWithType((SIZE_T)NumPages * MM_PAGE_SIZE,
++                                      LoaderMemoryData);
++    if (!GdtIdt ||
++        !MempPointerToPfn(GdtIdt, &PageFrameNumber))
+     {
+-        UiMessageBox("Can't allocate pages for GDT+IDT!");
+-        return;
++        UiMessageBox("Can't allocate aligned pages for GDT+IDT!");
++        GdtIdt = NULL;
++        return FALSE;
+     }
+ 
+     /* Zero newly prepared GDT+IDT */
+-    RtlZeroMemory(GdtIdt, NumPages << MM_PAGE_SHIFT);
++    RtlZeroMemory(GdtIdt, (SIZE_T)NumPages * MM_PAGE_SIZE);
+ 
+-    // Before we start mapping pages, create a block of memory, which will contain
+-    // PDE and PTEs
+-    if (MempAllocatePageTables() == FALSE)
++    /* Before mapping pages, create the physical page-table hierarchy. */
++    if (!MempAllocatePageTables())
+     {
+-        // FIXME: bugcheck
++        UiMessageBox("Can't allocate AMD64 page tables.");
++        return FALSE;
+     }
+ 
+-    /* Map KI_USER_SHARED_DATA, Apic and HAL space */
+-    WinLdrMapSpecialPages();
++    /* Map KI_USER_SHARED_DATA, APIC and HAL space. */
++    if (!WinLdrMapSpecialPages())
++    {
++        UiMessageBox("Can't map AMD64 special pages.");
++        return FALSE;
++    }
++
++    return TRUE;
+ }
+ 
+ 
+--- a/boot/freeldr/freeldr/ntldr/winldr.c
++++ b/boot/freeldr/freeldr/ntldr/winldr.c
+@@ -1481,10 +1481,22 @@
+     //DumpMemoryAllocMap();
+ 
+     /* Do the machine specific initialization */
++#if defined(_M_AMD64)
++    if (!WinLdrSetupMachineDependent(LoaderBlock))
++    {
++        ERR("AMD64 machine-dependent initialization failed\n");
++        return EIO;
++    }
++#else
+     WinLdrSetupMachineDependent(LoaderBlock);
++#endif
+ 
+     /* Map pages and create memory descriptors */
+-    WinLdrSetupMemoryLayout(LoaderBlock);
++    if (!WinLdrSetupMemoryLayout(LoaderBlock))
++    {
++        ERR("Failed to set up the loader memory layout\n");
++        return EIO;
++    }
+ 
+     /* Set processor context */
+     WinLdrSetProcessorContext(OperatingSystemVersion);
+--- a/boot/freeldr/freeldr/ntldr/winldr.h
++++ b/boot/freeldr/freeldr/ntldr/winldr.h
+@@ -140,8 +140,13 @@
+     _In_ PCSTR SystemPartition,
+     _In_ PCSTR BootPath);
+ 
++#if defined(_M_AMD64)
++BOOLEAN
++WinLdrSetupMachineDependent(PLOADER_PARAMETER_BLOCK LoaderBlock);
++#else
+ VOID
+ WinLdrSetupMachineDependent(PLOADER_PARAMETER_BLOCK LoaderBlock);
++#endif
+ 
+ VOID
+ WinLdrSetProcessorContext(
+--- a/dll/ntdll/etw/trace.c
++++ b/dll/ntdll/etw/trace.c
+@@ -1,5 +1,8 @@
+ /*
+- * ntdll.dll Event Tracing Functions
++ * COPYRIGHT:   See COPYING in the top level directory
++ * PROJECT:     ReactOS System Libraries
++ * FILE:        dll/ntdll/etw/trace.c
++ * PURPOSE:     Event Tracing for Windows stubs
+  */
+ 
+ #include <ntdll.h>
+@@ -13,7 +16,9 @@
+ #define FIXME DPRINT1
+ 
+ /*
+- * @unimplemented
++ * These entry points are exported for ABI compatibility, but there is no
++ * ETW session backend in this snapshot.  Never report a live session or a
++ * successful write when no event has been recorded.
+  */
+ ULONG CDECL
+ EtwTraceMessage(
+@@ -23,8 +28,16 @@
+     USHORT       MessageNumber,
+     ...)
+ {
+-    FIXME("TraceMessage()\n");
+-    return ERROR_SUCCESS;
++    FIXME("TraceMessage() is not implemented\n");
++    UNREFERENCED_PARAMETER(MessageFlags);
++    UNREFERENCED_PARAMETER(MessageNumber);
++
++    if (!SessionHandle || !MessageGuid)
++    {
++        return ERROR_INVALID_PARAMETER;
++    }
++
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+ TRACEHANDLE
+@@ -33,11 +46,11 @@
+     PVOID Buffer
+ )
+ {
+-    FIXME("EtwGetTraceLoggerHandle stub()\n");
+-    return (TRACEHANDLE)-1;
++    FIXME("EtwGetTraceLoggerHandle is not implemented\n");
++    UNREFERENCED_PARAMETER(Buffer);
++    return 0;
+ }
+ 
+-
+ ULONG
+ NTAPI
+ EtwTraceEvent(
+@@ -45,21 +58,19 @@
+     PEVENT_TRACE_HEADER EventTrace
+ )
+ {
+-    FIXME("EtwTraceEvent stub()\n");
++    FIXME("EtwTraceEvent is not implemented\n");
+ 
+     if (!SessionHandle || !EventTrace)
+     {
+-        /* invalid parameters */
+         return ERROR_INVALID_PARAMETER;
+     }
+ 
+     if (EventTrace->Size != sizeof(EVENT_TRACE_HEADER))
+     {
+-        /* invalid parameter */
+         return ERROR_INVALID_PARAMETER;
+     }
+ 
+-    return ERROR_SUCCESS;
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+ ULONG
+@@ -68,8 +79,9 @@
+     TRACEHANDLE TraceHandle
+ )
+ {
+-    FIXME("EtwGetTraceEnableFlags stub()\n");
+-    return 0xFF;
++    FIXME("EtwGetTraceEnableFlags is not implemented\n");
++    UNREFERENCED_PARAMETER(TraceHandle);
++    return 0;
+ }
+ 
+ UCHAR
+@@ -78,8 +90,9 @@
+     TRACEHANDLE TraceHandle
+ )
+ {
+-    FIXME("EtwGetTraceEnableLevel stub()\n");
+-    return 0xFF;
++    FIXME("EtwGetTraceEnableLevel is not implemented\n");
++    UNREFERENCED_PARAMETER(TraceHandle);
++    return 0;
+ }
+ 
+ ULONG
+@@ -88,8 +101,12 @@
+     TRACEHANDLE RegistrationHandle
+ )
+ {
+-    FIXME("EtwUnregisterTraceGuids stub()\n");
+-    return ERROR_SUCCESS;
++    FIXME("EtwUnregisterTraceGuids is not implemented\n");
++    if (!RegistrationHandle)
++    {
++        return ERROR_INVALID_PARAMETER;
++    }
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+ ULONG
+@@ -105,8 +122,22 @@
+     PTRACEHANDLE RegistrationHandle
+ )
+ {
+-    FIXME("EtwRegisterTraceGuidsA stub()\n");
+-    return ERROR_SUCCESS;
++    FIXME("EtwRegisterTraceGuidsA is not implemented\n");
++    UNREFERENCED_PARAMETER(RequestAddress);
++    UNREFERENCED_PARAMETER(RequestContext);
++    UNREFERENCED_PARAMETER(ControlGuid);
++    UNREFERENCED_PARAMETER(GuidCount);
++    UNREFERENCED_PARAMETER(TraceGuidReg);
++    UNREFERENCED_PARAMETER(MofImagePath);
++    UNREFERENCED_PARAMETER(MofResourceName);
++
++    if (!RegistrationHandle)
++    {
++        return ERROR_INVALID_PARAMETER;
++    }
++
++    *RegistrationHandle = 0;
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+ ULONG
+@@ -122,156 +153,232 @@
+     PTRACEHANDLE RegistrationHandle
+ )
+ {
+-    FIXME("EtwRegisterTraceGuidsW stub()\n");
+-    return ERROR_SUCCESS;
++    FIXME("EtwRegisterTraceGuidsW is not implemented\n");
++    UNREFERENCED_PARAMETER(RequestAddress);
++    UNREFERENCED_PARAMETER(RequestContext);
++    UNREFERENCED_PARAMETER(ControlGuid);
++    UNREFERENCED_PARAMETER(GuidCount);
++    UNREFERENCED_PARAMETER(TraceGuidReg);
++    UNREFERENCED_PARAMETER(MofImagePath);
++    UNREFERENCED_PARAMETER(MofResourceName);
++
++    if (!RegistrationHandle)
++    {
++        return ERROR_INVALID_PARAMETER;
++    }
++
++    *RegistrationHandle = 0;
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+-ULONG WINAPI EtwStartTraceW( PTRACEHANDLE pSessionHandle, LPCWSTR SessionName, PEVENT_TRACE_PROPERTIES Properties )
++ULONG WINAPI
++EtwStartTraceW(
++    PTRACEHANDLE pSessionHandle,
++    LPCWSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties)
+ {
+-    FIXME("(%p, %s, %p) stub\n", pSessionHandle, SessionName, Properties);
+-    if (pSessionHandle) *pSessionHandle = 0xcafe4242;
+-    return ERROR_SUCCESS;
++    FIXME("EtwStartTraceW is not implemented\n");
++    UNREFERENCED_PARAMETER(SessionName);
++    UNREFERENCED_PARAMETER(Properties);
++
++    if (!pSessionHandle)
++    {
++        return ERROR_INVALID_PARAMETER;
++    }
++
++    *pSessionHandle = 0;
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+-ULONG WINAPI EtwStartTraceA( PTRACEHANDLE pSessionHandle, LPCSTR SessionName, PEVENT_TRACE_PROPERTIES Properties )
++ULONG WINAPI
++EtwStartTraceA(
++    PTRACEHANDLE pSessionHandle,
++    LPCSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties)
+ {
+-    FIXME("(%p, %s, %p) stub\n", pSessionHandle, SessionName, Properties);
+-    if (pSessionHandle) *pSessionHandle = 0xcafe4242;
+-    return ERROR_SUCCESS;
++    FIXME("EtwStartTraceA is not implemented\n");
++    UNREFERENCED_PARAMETER(SessionName);
++    UNREFERENCED_PARAMETER(Properties);
++
++    if (!pSessionHandle)
++    {
++        return ERROR_INVALID_PARAMETER;
++    }
++
++    *pSessionHandle = 0;
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+-/******************************************************************************
++/****************************************************************************
+  * EtwControlTraceW [NTDLL.@]
+- *
+- * Control a givel event trace session
+- *
+  */
+-ULONG WINAPI EtwControlTraceW( TRACEHANDLE hSession, LPCWSTR SessionName, PEVENT_TRACE_PROPERTIES Properties, ULONG control )
+-{
+-    FIXME("(%I64x, %s, %p, %d) stub\n", hSession, SessionName, Properties, control);
+-    return ERROR_SUCCESS;
++ULONG WINAPI
++EtwControlTraceW(
++    TRACEHANDLE hSession,
++    LPCWSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties,
++    ULONG control)
++{
++    FIXME("EtwControlTraceW is not implemented\n");
++    UNREFERENCED_PARAMETER(hSession);
++    UNREFERENCED_PARAMETER(SessionName);
++    UNREFERENCED_PARAMETER(Properties);
++    UNREFERENCED_PARAMETER(control);
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+-/******************************************************************************
++/****************************************************************************
+  * EtwControlTraceA [NTDLL.@]
+- *
+- * See ControlTraceW.
+- *
+  */
+-ULONG WINAPI EtwControlTraceA( TRACEHANDLE hSession, LPCSTR SessionName, PEVENT_TRACE_PROPERTIES Properties, ULONG control )
+-{
+-    FIXME("(%I64x, %s, %p, %d) stub\n", hSession, SessionName, Properties, control);
+-    return ERROR_SUCCESS;
++ULONG WINAPI
++EtwControlTraceA(
++    TRACEHANDLE hSession,
++    LPCSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties,
++    ULONG control)
++{
++    FIXME("EtwControlTraceA is not implemented\n");
++    UNREFERENCED_PARAMETER(hSession);
++    UNREFERENCED_PARAMETER(SessionName);
++    UNREFERENCED_PARAMETER(Properties);
++    UNREFERENCED_PARAMETER(control);
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+-/******************************************************************************
++/****************************************************************************
+  * EtwEnableTrace [NTDLL.@]
+  */
+-ULONG WINAPI EtwEnableTrace( ULONG enable, ULONG flag, ULONG level, LPCGUID guid, TRACEHANDLE hSession )
+-{
+-    FIXME("(%d, 0x%x, %d, %p, %I64x): stub\n", enable, flag, level,
+-            guid, hSession);
+-
+-    return ERROR_SUCCESS;
++ULONG WINAPI
++EtwEnableTrace(
++    ULONG enable,
++    ULONG flag,
++    ULONG level,
++    LPCGUID guid,
++    TRACEHANDLE hSession)
++{
++    FIXME("EtwEnableTrace is not implemented\n");
++    UNREFERENCED_PARAMETER(enable);
++    UNREFERENCED_PARAMETER(flag);
++    UNREFERENCED_PARAMETER(level);
++    UNREFERENCED_PARAMETER(guid);
++    UNREFERENCED_PARAMETER(hSession);
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+-/******************************************************************************
++/****************************************************************************
+  * EtwQueryAllTracesW [NTDLL.@]
+- *
+- * Query information for started event trace sessions
+- *
+  */
+-ULONG WINAPI EtwQueryAllTracesW( PEVENT_TRACE_PROPERTIES * parray, ULONG arraycount, PULONG psessioncount )
+-{
+-    FIXME("(%p, %d, %p) stub\n", parray, arraycount, psessioncount);
++ULONG WINAPI
++EtwQueryAllTracesW(
++    PEVENT_TRACE_PROPERTIES *parray,
++    ULONG arraycount,
++    PULONG psessioncount)
++{
++    FIXME("EtwQueryAllTracesW is not implemented\n");
++    UNREFERENCED_PARAMETER(parray);
++    UNREFERENCED_PARAMETER(arraycount);
++
++    if (!psessioncount)
++    {
++        return ERROR_INVALID_PARAMETER;
++    }
+ 
+-    if (psessioncount) *psessioncount = 0;
+-    return ERROR_SUCCESS;
++    *psessioncount = 0;
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+-/******************************************************************************
+- * QueryAllTracesA [NTDLL.@]
+- *
+- * See EtwQueryAllTracesA.
++/****************************************************************************
++ * EtwQueryAllTracesA [NTDLL.@]
+  */
+-ULONG WINAPI EtwQueryAllTracesA( PEVENT_TRACE_PROPERTIES * parray, ULONG arraycount, PULONG psessioncount )
++ULONG WINAPI
++EtwQueryAllTracesA(
++    PEVENT_TRACE_PROPERTIES *parray,
++    ULONG arraycount,
++    PULONG psessioncount)
+ {
+-    FIXME("(%p, %d, %p) stub\n", parray, arraycount, psessioncount);
++    FIXME("EtwQueryAllTracesA is not implemented\n");
++    UNREFERENCED_PARAMETER(parray);
++    UNREFERENCED_PARAMETER(arraycount);
+ 
+-    if (psessioncount) *psessioncount = 0;
+-    return ERROR_SUCCESS;
++    if (!psessioncount)
++    {
++        return ERROR_INVALID_PARAMETER;
++    }
++
++    *psessioncount = 0;
++    return ERROR_CALL_NOT_IMPLEMENTED;
+ }
+ 
+-/******************************************************************************
+- * EtwFlushTraceA [NTDLL.@]
+- *
+- */
+-ULONG WINAPI EtwFlushTraceA( TRACEHANDLE hSession, LPCSTR SessionName, PEVENT_TRACE_PROPERTIES Properties )
++ULONG WINAPI
++EtwFlushTraceA(
++    TRACEHANDLE hSession,
++    LPCSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties)
+ {
+-    return EtwControlTraceA( hSession, SessionName, Properties, EVENT_TRACE_CONTROL_FLUSH );
++    return EtwControlTraceA(hSession, SessionName, Properties, EVENT_TRACE_CONTROL_FLUSH);
+ }
+ 
+-/******************************************************************************
+- * EtwFlushTraceW [NTDLL.@]
+- *
+- */
+-ULONG WINAPI EtwFlushTraceW( TRACEHANDLE hSession, LPCWSTR SessionName, PEVENT_TRACE_PROPERTIES Properties )
++ULONG WINAPI
++EtwFlushTraceW(
++    TRACEHANDLE hSession,
++    LPCWSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties)
+ {
+-    return EtwControlTraceW( hSession, SessionName, Properties, EVENT_TRACE_CONTROL_FLUSH );
++    return EtwControlTraceW(hSession, SessionName, Properties, EVENT_TRACE_CONTROL_FLUSH);
+ }
+ 
+-/******************************************************************************
+- * EtwQueryTraceA [NTDLL.@]
+- *
+- */
+-ULONG WINAPI EtwQueryTraceA( TRACEHANDLE hSession, LPCSTR SessionName, PEVENT_TRACE_PROPERTIES Properties )
++ULONG WINAPI
++EtwQueryTraceA(
++    TRACEHANDLE hSession,
++    LPCSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties)
+ {
+-    return EtwControlTraceA( hSession, SessionName, Properties, EVENT_TRACE_CONTROL_QUERY );
++    return EtwControlTraceA(hSession, SessionName, Properties, EVENT_TRACE_CONTROL_QUERY);
+ }
+ 
+-/******************************************************************************
+- * EtwQueryTraceW [NTDLL.@]
+- *
+- */
+-ULONG WINAPI EtwQueryTraceW( TRACEHANDLE hSession, LPCWSTR SessionName, PEVENT_TRACE_PROPERTIES Properties )
++ULONG WINAPI
++EtwQueryTraceW(
++    TRACEHANDLE hSession,
++    LPCWSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties)
+ {
+-    return EtwControlTraceW( hSession, SessionName, Properties, EVENT_TRACE_CONTROL_QUERY );
++    return EtwControlTraceW(hSession, SessionName, Properties, EVENT_TRACE_CONTROL_QUERY);
+ }
+ 
+-/******************************************************************************
+- * EtwStopTraceA [NTDLL.@]
+- *
+- */
+-ULONG WINAPI EtwStopTraceA( TRACEHANDLE hSession, LPCSTR SessionName, PEVENT_TRACE_PROPERTIES Properties )
++ULONG WINAPI
++EtwStopTraceA(
++    TRACEHANDLE hSession,
++    LPCSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties)
+ {
+-    return EtwControlTraceA( hSession, SessionName, Properties, EVENT_TRACE_CONTROL_STOP );
++    return EtwControlTraceA(hSession, SessionName, Properties, EVENT_TRACE_CONTROL_STOP);
+ }
+ 
+-/******************************************************************************
+- * EtwStopTraceW [NTDLL.@]
+- *
+- */
+-ULONG WINAPI EtwStopTraceW( TRACEHANDLE hSession, LPCWSTR SessionName, PEVENT_TRACE_PROPERTIES Properties )
++ULONG WINAPI
++EtwStopTraceW(
++    TRACEHANDLE hSession,
++    LPCWSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties)
+ {
+-    return EtwControlTraceW( hSession, SessionName, Properties, EVENT_TRACE_CONTROL_STOP );
++    return EtwControlTraceW(hSession, SessionName, Properties, EVENT_TRACE_CONTROL_STOP);
+ }
+ 
+-/******************************************************************************
+- * EtwUpdateTraceA [NTDLL.@]
+- *
+- */
+-ULONG WINAPI EtwUpdateTraceA( TRACEHANDLE hSession, LPCSTR SessionName, PEVENT_TRACE_PROPERTIES Properties )
++ULONG WINAPI
++EtwUpdateTraceA(
++    TRACEHANDLE hSession,
++    LPCSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties)
+ {
+-    return EtwControlTraceA( hSession, SessionName, Properties, EVENT_TRACE_CONTROL_UPDATE );
++    return EtwControlTraceA(hSession, SessionName, Properties, EVENT_TRACE_CONTROL_UPDATE);
+ }
+ 
+-/******************************************************************************
+- * EtwUpdateTraceW [NTDLL.@]
+- *
+- */
+-ULONG WINAPI EtwUpdateTraceW( TRACEHANDLE hSession, LPCWSTR SessionName, PEVENT_TRACE_PROPERTIES Properties )
++ULONG WINAPI
++EtwUpdateTraceW(
++    TRACEHANDLE hSession,
++    LPCWSTR SessionName,
++    PEVENT_TRACE_PROPERTIES Properties)
+ {
+-    return EtwControlTraceW( hSession, SessionName, Properties, EVENT_TRACE_CONTROL_UPDATE );
++    return EtwControlTraceW(hSession, SessionName, Properties, EVENT_TRACE_CONTROL_UPDATE);
+ }
+ 
+ /* EOF */
+--- a/dll/ntdll/include/ntdll.h
++++ b/dll/ntdll/include/ntdll.h
+@@ -27,6 +27,7 @@
+ #include <winbase.h>
+ #include <winreg.h>
+ #include <winuser.h>
++#include <reactos/nt10compat.h>
+ #include <dpfilter.h>
+ #define NTOS_MODE_USER
+ #include <ndk/cmfuncs.h>
+--- a/dll/ntdll/rtl/version.c
++++ b/dll/ntdll/rtl/version.c
+@@ -184,6 +184,11 @@
+     SIZE_T Length;
+     PPEB Peb = NtCurrentPeb();
+ 
++    if (!lpVersionInformation)
++    {
++        return STATUS_INVALID_PARAMETER;
++    }
++
+     if (lpVersionInformation->dwOSVersionInfoSize != sizeof(RTL_OSVERSIONINFOW) &&
+         lpVersionInformation->dwOSVersionInfoSize != sizeof(RTL_OSVERSIONINFOEXW))
+     {
+--- a/dll/win32/kernel32/client/proc.c
++++ b/dll/win32/kernel32/client/proc.c
+@@ -50,6 +50,204 @@
+ 
+ /* FUNCTIONS ****************************************************************/
+ 
++#ifndef PROCESS_DEP_ENABLE
++#define PROCESS_DEP_ENABLE 0x00000001
++#endif
++
++#ifndef PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION
++#define PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION 0x00000002
++#endif
++
++/*
++ * Query the process execute flags already supported by the native kernel.
++ * Keep this local until the public SDK exposes the complete mitigation policy
++ * structures; the wire format is intentionally limited to the documented DEP
++ * flags.
++ */
++BOOL
++WINAPI
++GetProcessDEPPolicy(IN HANDLE ProcessHandle,
++                    OUT LPDWORD ExecuteFlags,
++                    OUT PBOOL Permanent)
++{
++    ULONG NativeFlags;
++    NTSTATUS Status;
++
++    if (!ExecuteFlags || !Permanent)
++    {
++        SetLastError(ERROR_INVALID_PARAMETER);
++        return FALSE;
++    }
++
++    Status = NtQueryInformationProcess(ProcessHandle,
++                                       ProcessExecuteFlags,
++                                       &NativeFlags,
++                                       sizeof(NativeFlags),
++                                       NULL);
++    if (!NT_SUCCESS(Status))
++    {
++        BaseSetLastNTError(Status);
++        return FALSE;
++    }
++
++    *ExecuteFlags = 0;
++    if (!(NativeFlags & MEM_EXECUTE_OPTION_DISABLE))
++        *ExecuteFlags |= PROCESS_DEP_ENABLE;
++    if (NativeFlags & MEM_EXECUTE_OPTION_DISABLE_THUNK_EMULATION)
++        *ExecuteFlags |= PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION;
++
++    *Permanent = (NativeFlags & MEM_EXECUTE_OPTION_PERMANENT) ? TRUE : FALSE;
++    return TRUE;
++}
++
++/*
++ * Enable DEP for the current process through the native process information
++ * class. Disabling DEP through this compatibility entry point is deliberately
++ * rejected; the kernel policy may be always-on or permanent.
++ */
++BOOL
++WINAPI
++SetProcessDEPPolicy(IN DWORD ExecuteFlags)
++{
++    ULONG NativeFlags;
++    NTSTATUS Status;
++
++    if (!(ExecuteFlags & PROCESS_DEP_ENABLE) ||
++        (ExecuteFlags & ~(PROCESS_DEP_ENABLE |
++                          PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION)))
++    {
++        SetLastError(ERROR_INVALID_PARAMETER);
++        return FALSE;
++    }
++
++    NativeFlags = MEM_EXECUTE_OPTION_ENABLE;
++    if (ExecuteFlags & PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION)
++        NativeFlags |= MEM_EXECUTE_OPTION_DISABLE_THUNK_EMULATION;
++
++    Status = NtSetInformationProcess(NtCurrentProcess(),
++                                     ProcessExecuteFlags,
++                                     &NativeFlags,
++                                     sizeof(NativeFlags));
++    if (!NT_SUCCESS(Status))
++    {
++        BaseSetLastNTError(Status);
++        return FALSE;
++    }
++
++    return TRUE;
++}
++
++#define BASE_PROCESS_DEP_POLICY 0
++
++typedef struct _BASE_PROCESS_MITIGATION_DEP_POLICY
++{
++    ULONG Flags;
++    BOOLEAN Permanent;
++} BASE_PROCESS_MITIGATION_DEP_POLICY, *PBASE_PROCESS_MITIGATION_DEP_POLICY;
++
++BOOL
++WINAPI
++GetProcessMitigationPolicy(IN HANDLE ProcessHandle,
++                           IN ULONG MitigationPolicy,
++                           OUT PVOID MitigationPolicyBuffer,
++                           IN SIZE_T PolicyBufferLength)
++{
++    BASE_PROCESS_MITIGATION_DEP_POLICY DepPolicy;
++    DWORD ExecuteFlags;
++    BOOL Permanent;
++
++    if (MitigationPolicy != BASE_PROCESS_DEP_POLICY ||
++        !MitigationPolicyBuffer ||
++        PolicyBufferLength < sizeof(DepPolicy))
++    {
++        SetLastError(ERROR_INVALID_PARAMETER);
++        return FALSE;
++    }
++
++    if (!GetProcessDEPPolicy(ProcessHandle, &ExecuteFlags, &Permanent))
++        return FALSE;
++
++    RtlZeroMemory(&DepPolicy, sizeof(DepPolicy));
++    if (ExecuteFlags & PROCESS_DEP_ENABLE)
++        DepPolicy.Flags |= 0x1;
++    if (ExecuteFlags & PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION)
++        DepPolicy.Flags |= 0x2;
++    DepPolicy.Permanent = Permanent ? TRUE : FALSE;
++
++    _SEH2_TRY
++    {
++        *(PBASE_PROCESS_MITIGATION_DEP_POLICY)MitigationPolicyBuffer = DepPolicy;
++    }
++    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
++    {
++        SetLastError(ERROR_INVALID_PARAMETER);
++        return FALSE;
++    }
++    _SEH2_END;
++
++    return TRUE;
++}
++
++BOOL
++WINAPI
++SetProcessMitigationPolicy(IN ULONG MitigationPolicy,
++                           IN PVOID MitigationPolicyBuffer,
++                           IN SIZE_T PolicyBufferLength)
++{
++    BASE_PROCESS_MITIGATION_DEP_POLICY DepPolicy;
++    ULONG NativeFlags;
++    NTSTATUS Status;
++
++    if (MitigationPolicy != BASE_PROCESS_DEP_POLICY ||
++        !MitigationPolicyBuffer ||
++        PolicyBufferLength < sizeof(DepPolicy))
++    {
++        SetLastError(ERROR_INVALID_PARAMETER);
++        return FALSE;
++    }
++
++    _SEH2_TRY
++    {
++        DepPolicy = *(PBASE_PROCESS_MITIGATION_DEP_POLICY)MitigationPolicyBuffer;
++    }
++    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
++    {
++        SetLastError(ERROR_INVALID_PARAMETER);
++        return FALSE;
++    }
++    _SEH2_END;
++
++    if (DepPolicy.Flags & ~0x3)
++    {
++        SetLastError(ERROR_INVALID_PARAMETER);
++        return FALSE;
++    }
++
++    if (!(DepPolicy.Flags & 0x1))
++    {
++        SetLastError(ERROR_NOT_SUPPORTED);
++        return FALSE;
++    }
++
++    NativeFlags = MEM_EXECUTE_OPTION_ENABLE;
++    if (DepPolicy.Flags & 0x2)
++        NativeFlags |= MEM_EXECUTE_OPTION_DISABLE_THUNK_EMULATION;
++    if (DepPolicy.Permanent)
++        NativeFlags |= MEM_EXECUTE_OPTION_PERMANENT;
++
++    Status = NtSetInformationProcess(NtCurrentProcess(),
++                                     ProcessExecuteFlags,
++                                     &NativeFlags,
++                                     sizeof(NativeFlags));
++    if (!NT_SUCCESS(Status))
++    {
++        BaseSetLastNTError(Status);
++        return FALSE;
++    }
++
++    return TRUE;
++}
++
+ VOID
+ WINAPI
+ StuffStdHandle(IN HANDLE ProcessHandle,
+--- a/dll/win32/kernel32/kernel32.spec
++++ b/dll/win32/kernel32/kernel32.spec
+@@ -567,7 +567,8 @@
+ @ stdcall GetProcAddress(long str)
+ @ stdcall GetProcessAffinityMask(long ptr ptr)
+ @ stdcall -stub -version=0x601+ GetProcessGroupAffinity(ptr ptr ptr)
+-@ stub -version=0x600+ GetProcessDEPPolicy
++@ stdcall -version=0x600+ GetProcessDEPPolicy(long ptr ptr)
++@ stdcall -version=0xA00+ GetProcessMitigationPolicy(long long ptr long)
+ @ stdcall GetProcessHandleCount(long ptr)
+ @ stdcall -norelay GetProcessHeap()
+ @ stdcall GetProcessHeaps(long ptr)
+@@ -1096,7 +1097,8 @@
+ @ stdcall SetPriorityClass(long long)
+ @ stdcall SetProcessAffinityMask(long long)
+ @ stub -version=0x600+ SetProcessAffinityUpdateMode
+-@ stub -version=0x600+ SetProcessDEPPolicy
++@ stdcall -version=0x600+ SetProcessDEPPolicy(long)
++@ stdcall -version=0xA00+ SetProcessMitigationPolicy(long ptr long)
+ @ stdcall SetProcessPriorityBoost(long long)
+ @ stdcall SetProcessShutdownParameters(long long)
+ @ stdcall SetProcessWorkingSetSize(long long long)
+--- a/drivers/bus/acpi/interface.c
++++ b/drivers/bus/acpi/interface.c
+@@ -79,7 +79,7 @@
+ {
+   UNIMPLEMENTED;
+ 
+-  return STATUS_SUCCESS;
++  return STATUS_NOT_SUPPORTED;
+ }
+ 
+ VOID
+--- a/drivers/bus/pcix/enum.c
++++ b/drivers/bus/pcix/enum.c
+@@ -1929,6 +1929,30 @@
+                         Size = sizeof(PCI_AGP_CAPABILITY);
+                         break;
+ 
++                    /* Record MSI capability for a later message interrupt backend */
++                    case PCI_CAPABILITY_ID_MSI:
++
++                        Name = "MSI";
++                        Size = 0;
++                        if (CapOffset <= 0xFF)
++                        {
++                            NewExtension->MsiCapable = TRUE;
++                            NewExtension->MsiCapabilityOffset = (UCHAR)CapOffset;
++                        }
++                        break;
++
++                    /* Record MSI-X capability for a later message interrupt backend */
++                    case PCI_CAPABILITY_ID_MSIX:
++
++                        Name = "MSI-X";
++                        Size = 0;
++                        if (CapOffset <= 0xFF)
++                        {
++                            NewExtension->MsixCapable = TRUE;
++                            NewExtension->MsixCapabilityOffset = (UCHAR)CapOffset;
++                        }
++                        break;
++
+                     /* This driver doesn't really use anything other than that */
+                     default:
+ 
+@@ -1956,6 +1980,17 @@
+                     }
+                 }
+ 
++                if (CapHeader.CapabilityID == PCI_CAPABILITY_ID_MSI)
++                {
++                    DPRINT1("MSI capability found at 0x%02x; message interrupt programming is deferred\n",
++                            CapOffset);
++                }
++                else if (CapHeader.CapabilityID == PCI_CAPABILITY_ID_MSIX)
++                {
++                    DPRINT1("MSI-X capability found at 0x%02x; table programming is deferred\n",
++                            CapOffset);
++                }
++
+                 /* Dump this capability */
+                 DPRINT1("CAP @%02x ID %02x (%s)\n",
+                         CapOffset, CapHeader.CapabilityID, Name);
+--- a/drivers/bus/pcix/init.c
++++ b/drivers/bus/pcix/init.c
+@@ -26,9 +26,97 @@
+ PPCI_IRQ_ROUTING_TABLE PciIrqRoutingTable;
+ PWATCHDOG_TABLE WdTable;
+ PPCI_HACK_ENTRY PciHackTable;
++PCI_ECAM_SEGMENT PciEcamSegments[PCI_ECAM_MAX_SEGMENTS];
++ULONG PciEcamSegmentCount;
++
++#define PCI_MCFG_SIGNATURE ((ULONG)'M' | ((ULONG)'C' << 8) | \
++                            ((ULONG)'F' << 16) | ((ULONG)'G' << 24))
++
++typedef struct _PCI_MCFG_TABLE
++{
++    DESCRIPTION_HEADER Header;
++    UCHAR Reserved[8];
++} PCI_MCFG_TABLE, *PPCI_MCFG_TABLE;
++
++typedef struct _PCI_MCFG_ALLOCATION
++{
++    ULONGLONG Address;
++    USHORT SegmentNumber;
++    UCHAR StartBusNumber;
++    UCHAR EndBusNumber;
++    ULONG Reserved;
++} PCI_MCFG_ALLOCATION, *PPCI_MCFG_ALLOCATION;
+ 
+ /* FUNCTIONS ******************************************************************/
+ 
++PVOID
++NTAPI
++PciGetAcpiTable(IN ULONG TableCode);
++
++NTSTATUS
++NTAPI
++PciInitializeEcam(VOID)
++{
++    PPCI_MCFG_TABLE McfgTable;
++    PPCI_MCFG_ALLOCATION Allocation;
++    ULONG Count, Index;
++    NTSTATUS Status;
++
++    PciEcamSegmentCount = 0;
++    RtlZeroMemory(PciEcamSegments, sizeof(PciEcamSegments));
++
++    McfgTable = PciGetAcpiTable(PCI_MCFG_SIGNATURE);
++    if (!McfgTable)
++        return STATUS_NOT_FOUND;
++
++    Status = STATUS_SUCCESS;
++    if (McfgTable->Header.Length < sizeof(PCI_MCFG_TABLE))
++    {
++        Status = STATUS_BAD_MCFG_TABLE;
++        goto Cleanup;
++    }
++
++    Count = (McfgTable->Header.Length - sizeof(PCI_MCFG_TABLE)) /
++            sizeof(PCI_MCFG_ALLOCATION);
++    if ((McfgTable->Header.Length - sizeof(PCI_MCFG_TABLE)) %
++        sizeof(PCI_MCFG_ALLOCATION))
++    {
++        Status = STATUS_BAD_MCFG_TABLE;
++        goto Cleanup;
++    }
++
++    Allocation = (PPCI_MCFG_ALLOCATION)((PUCHAR)McfgTable +
++                                         sizeof(PCI_MCFG_TABLE));
++    for (Index = 0;
++         Index < Count && PciEcamSegmentCount < PCI_ECAM_MAX_SEGMENTS;
++         Index++)
++    {
++        if (!Allocation[Index].Address ||
++            Allocation[Index].EndBusNumber < Allocation[Index].StartBusNumber)
++        {
++            DPRINT1("PCI: ignoring invalid MCFG allocation %lu\n", Index);
++            continue;
++        }
++
++        PciEcamSegments[PciEcamSegmentCount].BaseAddress =
++            Allocation[Index].Address;
++        PciEcamSegments[PciEcamSegmentCount].SegmentNumber =
++            Allocation[Index].SegmentNumber;
++        PciEcamSegments[PciEcamSegmentCount].StartBusNumber =
++            Allocation[Index].StartBusNumber;
++        PciEcamSegments[PciEcamSegmentCount].EndBusNumber =
++            Allocation[Index].EndBusNumber;
++        PciEcamSegmentCount++;
++    }
++
++    DPRINT1("PCI: discovered %lu valid MCFG ECAM segment(s)\n",
++            PciEcamSegmentCount);
++
++Cleanup:
++    ExFreePoolWithTag(McfgTable, 0);
++    return Status;
++}
++
+ NTSTATUS
+ NTAPI
+ PciAcpiFindRsdt(OUT PACPI_BIOS_MULTI_NODE *AcpiMultiNode)
+@@ -201,11 +289,14 @@
+     PACPI_BIOS_MULTI_NODE AcpiMultiNode;
+     PRSDT Rsdt;
+     PXSDT Xsdt;
+-    ULONG EntryCount, TableLength, Offset, CurrentEntry;
+-    PVOID TableBuffer, MappedAddress;
++    ULONG EntryCount, RootTableLength, TableLength, Offset, CurrentEntry;
++    PVOID TableBuffer, RootTable;
+     PHYSICAL_ADDRESS PhysicalAddress;
+     NTSTATUS Status;
+ 
++    TableBuffer = NULL;
++    RootTable = NULL;
++
+     /* Try to find the RSDT or XSDT */
+     Status = PciAcpiFindRsdt(&AcpiMultiNode);
+     if (!NT_SUCCESS(Status))
+@@ -215,97 +306,91 @@
+         return NULL;
+     }
+ 
+-    /* Map the RSDT with the minimum size allowed */
+-    MappedAddress = MmMapIoSpace(AcpiMultiNode->RsdtAddress,
+-                                 sizeof(DESCRIPTION_HEADER),
+-                                 MmNonCached);
+-    Header = MappedAddress;
+-    if (!Header) return NULL;
+-
+-    /* Check how big the table really is and get rid of the temporary header */
+-    TableLength = Header->Length;
+-    MmUnmapIoSpace(Header, sizeof(DESCRIPTION_HEADER));
+-    Header = NULL;
+-
+-    /* Map its true size */
+-    MappedAddress = MmMapIoSpace(AcpiMultiNode->RsdtAddress,
+-                                 TableLength,
+-                                 MmNonCached);
+-    Rsdt = MappedAddress;
+-    Xsdt = MappedAddress;
++    /* Map the root table header first so its length can be validated */
++    RootTable = MmMapIoSpace(AcpiMultiNode->RsdtAddress,
++                             sizeof(DESCRIPTION_HEADER),
++                             MmNonCached);
++    if (!RootTable)
++    {
++        ExFreePoolWithTag(AcpiMultiNode, 0);
++        return NULL;
++    }
++
++    Header = RootTable;
++    RootTableLength = Header->Length;
++    MmUnmapIoSpace(RootTable, sizeof(DESCRIPTION_HEADER));
++    RootTable = NULL;
++
++    if (RootTableLength < sizeof(DESCRIPTION_HEADER))
++    {
++        ExFreePoolWithTag(AcpiMultiNode, 0);
++        return NULL;
++    }
++
++    /* Map the complete RSDT/XSDT */
++    RootTable = MmMapIoSpace(AcpiMultiNode->RsdtAddress,
++                             RootTableLength,
++                             MmNonCached);
+     ExFreePoolWithTag(AcpiMultiNode, 0);
+-    if (!Rsdt) return NULL;
++    if (!RootTable) return NULL;
++
++    Rsdt = RootTable;
++    Xsdt = RootTable;
+ 
+     /* Validate the table's signature */
+     if ((Rsdt->Header.Signature != RSDT_SIGNATURE) &&
+         (Rsdt->Header.Signature != XSDT_SIGNATURE))
+     {
+-        /* Very bad: crash */
+-        HalDisplayString("RSDT table contains invalid signature\r\n");
+-        MmUnmapIoSpace(Rsdt, TableLength);
++        DPRINT1("RSDT table contains invalid signature\n");
++        MmUnmapIoSpace(RootTable, RootTableLength);
+         return NULL;
+     }
+ 
+-    /* Smallest RSDT/XSDT is one without table entries */
++    /* Count entries only inside the validated root table length */
+     Offset = FIELD_OFFSET(RSDT, Tables);
+-    if (Rsdt->Header.Signature == XSDT_SIGNATURE)
++    TableLength = Rsdt->Header.Length;
++    if (TableLength < Offset)
+     {
+-        /* Figure out total size of table and the offset */
+-        TableLength = Xsdt->Header.Length;
+-        if (TableLength < Offset) Offset = Xsdt->Header.Length;
++        MmUnmapIoSpace(RootTable, RootTableLength);
++        return NULL;
++    }
+ 
+-        /* The entries are each 64-bits, so count them */
++    if (Rsdt->Header.Signature == XSDT_SIGNATURE)
+         EntryCount = (TableLength - Offset) / sizeof(PHYSICAL_ADDRESS);
+-    }
+     else
+-    {
+-        /* Figure out total size of table and the offset */
+-        TableLength = Rsdt->Header.Length;
+-        if (TableLength < Offset) Offset = Rsdt->Header.Length;
+-
+-        /* The entries are each 32-bits, so count them */
+         EntryCount = (TableLength - Offset) / sizeof(ULONG);
+-    }
+ 
+-    /* Start at the beginning of the array and loop it */
+     for (CurrentEntry = 0; CurrentEntry < EntryCount; CurrentEntry++)
+     {
+-        /* Are we using the XSDT? */
+         if (Rsdt->Header.Signature != XSDT_SIGNATURE)
+-        {
+-            /* Read the 32-bit physical address */
+             PhysicalAddress.QuadPart = Rsdt->Tables[CurrentEntry];
+-        }
+         else
+-        {
+-            /* Read the 64-bit physical address */
+             PhysicalAddress = Xsdt->Tables[CurrentEntry];
+-        }
+ 
+-        /* Map this table */
+         Header = MmMapIoSpace(PhysicalAddress,
+                               sizeof(DESCRIPTION_HEADER),
+                               MmNonCached);
+-        if (!Header) break;
++        if (!Header) continue;
+ 
+-        /* Check if this is the table that's being asked for */
+-        if (Header->Signature == TableCode)
++        if (Header->Signature == TableCode &&
++            Header->Length >= sizeof(DESCRIPTION_HEADER))
+         {
+-            /* Allocate a buffer for it */
++            TableLength = Header->Length;
+             TableBuffer = ExAllocatePoolWithTag(PagedPool,
+-                                                Header->Length,
++                                                TableLength,
+                                                 PCI_POOL_TAG);
+-            if (!TableBuffer) break;
++            if (TableBuffer)
++                RtlCopyMemory(TableBuffer, Header, TableLength);
+ 
+-            /* Copy the table into the buffer */
+-            RtlCopyMemory(TableBuffer, Header, Header->Length);
++            MmUnmapIoSpace(Header, sizeof(DESCRIPTION_HEADER));
++            MmUnmapIoSpace(RootTable, RootTableLength);
++            return TableBuffer;
+         }
+ 
+-        /* Done with this table, keep going */
+         MmUnmapIoSpace(Header, sizeof(DESCRIPTION_HEADER));
+     }
+ 
+-    if (Header) MmUnmapIoSpace(Header, sizeof(DESCRIPTION_HEADER));
++    MmUnmapIoSpace(RootTable, RootTableLength);
+     return NULL;
+ }
+ 
+@@ -854,6 +939,14 @@
+         /* Take over the HAL's default PCI Bus Handler routines */
+         PciHookHal();
+ 
++        /* Discover optional PCIe ECAM windows from the ACPI MCFG table */
++        Status = PciInitializeEcam();
++        if (!NT_SUCCESS(Status) && Status != STATUS_NOT_FOUND)
++        {
++            DPRINT1("PCI: MCFG discovery failed with status 0x%08lx; using legacy config access\n",
++                    Status);
++        }
++
+         /* Initialize verification of PCI BIOS and devices, if requested */
+         PciVerifierInit(DriverObject);
+ 
+--- a/drivers/bus/pcix/pci/config.c
++++ b/drivers/bus/pcix/pci/config.c
+@@ -19,6 +19,71 @@
+ 
+ /* FUNCTIONS ******************************************************************/
+ 
++BOOLEAN
++NTAPI
++PciEcamAccessConfig(IN ULONG BusNumber,
++                    IN PCI_SLOT_NUMBER Slot,
++                    IN PVOID Buffer,
++                    IN ULONG Offset,
++                    IN ULONG Length,
++                    IN BOOLEAN Read)
++{
++    PHYSICAL_ADDRESS PhysicalAddress;
++    PVOID MappedAddress;
++    ULONGLONG ConfigAddress;
++    ULONG Index;
++    UCHAR DeviceNumber, FunctionNumber;
++
++    if (!Buffer || !Length || Offset >= 0x1000 ||
++        Length > (0x1000 - Offset))
++    {
++        return FALSE;
++    }
++
++    DeviceNumber = Slot.u.bits.DeviceNumber;
++    FunctionNumber = Slot.u.bits.FunctionNumber;
++    if (DeviceNumber >= 32 || FunctionNumber >= 8)
++        return FALSE;
++
++    for (Index = 0; Index < PciEcamSegmentCount; Index++)
++    {
++        /* The current PCI FDO ABI carries no segment-group field. */
++        if (PciEcamSegments[Index].SegmentNumber != 0 ||
++            BusNumber < PciEcamSegments[Index].StartBusNumber ||
++            BusNumber > PciEcamSegments[Index].EndBusNumber)
++        {
++            continue;
++        }
++
++        ConfigAddress = PciEcamSegments[Index].BaseAddress +
++                        ((ULONGLONG)(BusNumber -
++                                     PciEcamSegments[Index].StartBusNumber) << 20) +
++                        ((ULONGLONG)DeviceNumber << 15) +
++                        ((ULONGLONG)FunctionNumber << 12) +
++                        Offset;
++
++        if (ConfigAddress < PciEcamSegments[Index].BaseAddress)
++            return FALSE;
++
++        PhysicalAddress.QuadPart = ConfigAddress;
++        MappedAddress = MmMapIoSpace(PhysicalAddress,
++                                     Length,
++                                     MmNonCached);
++        if (!MappedAddress)
++            return FALSE;
++
++        if (Read)
++            RtlCopyMemory(Buffer, MappedAddress, Length);
++        else
++            RtlCopyMemory(MappedAddress, Buffer, Length);
++
++        MmUnmapIoSpace(MappedAddress, Length);
++        return TRUE;
++    }
++
++    return FALSE;
++}
++
+ UCHAR
+ NTAPI
+ PciGetAdjustedInterruptLine(IN PPCI_PDO_EXTENSION PdoExtension)
+@@ -62,6 +127,17 @@
+     /* Only the root FDO can access configuration space */
+     ASSERT(PCI_IS_ROOT_FDO(DeviceExtension->BusRootFdoExtension));
+ 
++    /* Prefer a validated MCFG ECAM window when one covers this bus. */
++    if (PciEcamAccessConfig(DeviceExtension->BaseBus,
++                            Slot,
++                            Buffer,
++                            Offset,
++                            Length,
++                            Read))
++    {
++        return;
++    }
++
+     /* Get the ACPI-compliant PCI interface from the root */
+     PciInterface = DeviceExtension->BusRootFdoExtension->PciBusInterface;
+     if (PciInterface)
+--- a/drivers/bus/pcix/pci.h
++++ b/drivers/bus/pcix/pci.h
+@@ -289,6 +289,10 @@
+     BOOLEAN InterruptPin;
+     BOOLEAN RawInterruptLine;
+     BOOLEAN CapabilitiesPtr;
++    BOOLEAN MsiCapable;
++    BOOLEAN MsixCapable;
++    UCHAR MsiCapabilityOffset;
++    UCHAR MsixCapabilityOffset;
+     BOOLEAN SavedLatencyTimer;
+     BOOLEAN SavedCacheLineSize;
+     BOOLEAN HeaderType;
+@@ -1814,6 +1818,34 @@
+ extern PDRIVER_OBJECT PciDriverObject;
+ extern PWATCHDOG_TABLE WdTable;
+ extern PPCI_HACK_ENTRY PciHackTable;
++
++#define PCI_ECAM_MAX_SEGMENTS 32
++
++typedef struct _PCI_ECAM_SEGMENT
++{
++    ULONGLONG BaseAddress;
++    USHORT SegmentNumber;
++    UCHAR StartBusNumber;
++    UCHAR EndBusNumber;
++} PCI_ECAM_SEGMENT, *PPCI_ECAM_SEGMENT;
++
++extern PCI_ECAM_SEGMENT PciEcamSegments[PCI_ECAM_MAX_SEGMENTS];
++extern ULONG PciEcamSegmentCount;
++
++NTSTATUS
++NTAPI
++PciInitializeEcam(VOID);
++
++BOOLEAN
++NTAPI
++PciEcamAccessConfig(
++    IN ULONG BusNumber,
++    IN PCI_SLOT_NUMBER Slot,
++    IN PVOID Buffer,
++    IN ULONG Offset,
++    IN ULONG Length,
++    IN BOOLEAN Read
++);
+ extern BOOLEAN PciAssignBusNumbers;
+ extern BOOLEAN PciEnableNativeModeATA;
+ extern PPCI_IRQ_ROUTING_TABLE PciIrqRoutingTable;
+--- a/drivers/storage/port/storport/storport.c
++++ b/drivers/storage/port/storport/storport.c
+@@ -907,7 +907,17 @@
+     /* Allocate the uncached extension */
+     Alignment.QuadPart = 0;
+     LowestAddress.QuadPart = 0;
+-    HighestAddress.QuadPart = 0x00000000FFFFFFFF;
++
++    /*
++     * Keep the legacy DMA32 contract for old miniports, but do not
++     * silently truncate the physical address space of a 64-bit adapter.
++     * Dma64BitAddresses is populated by the miniport during HwFindAdapter.
++     */
++    if ((ConfigInfo != NULL) && (ConfigInfo->Dma64BitAddresses != 0))
++        HighestAddress.QuadPart = (LONGLONG)-1;
++    else
++        HighestAddress.QuadPart = 0x00000000FFFFFFFF;
++
+     DeviceExtension->UncachedExtensionVirtualBase = MmAllocateContiguousMemorySpecifyCache(NumberOfBytes,
+                                                                                            LowestAddress,
+                                                                                            HighestAddress,
+@@ -924,7 +934,7 @@
+ 
+ 
+ /*
+- * @unimplemented
++ * @implemented
+  */
+ STORPORT_API
+ PVOID
+@@ -933,10 +943,38 @@
+     _In_ PVOID HwDeviceExtension,
+     _In_ STOR_PHYSICAL_ADDRESS PhysicalAddress)
+ {
++    PMINIPORT_DEVICE_EXTENSION MiniportExtension;
++    PFDO_DEVICE_EXTENSION DeviceExtension;
++    ULONGLONG Offset;
++
+     DPRINT1("StorPortGetVirtualAddress(%p %I64x)\n",
+             HwDeviceExtension, PhysicalAddress.QuadPart);
+-    UNIMPLEMENTED;
+-    return NULL;
++
++    if ((HwDeviceExtension == NULL) || (PhysicalAddress.QuadPart < 0))
++        return NULL;
++
++    MiniportExtension = CONTAINING_RECORD(HwDeviceExtension,
++                                          MINIPORT_DEVICE_EXTENSION,
++                                          HwDeviceExtension);
++    if ((MiniportExtension->Miniport == NULL) ||
++        (MiniportExtension->Miniport->DeviceExtension == NULL))
++        return NULL;
++
++    DeviceExtension = MiniportExtension->Miniport->DeviceExtension;
++    if ((DeviceExtension->UncachedExtensionVirtualBase == NULL) ||
++        (DeviceExtension->UncachedExtensionSize == 0))
++        return NULL;
++
++    if ((ULONGLONG)PhysicalAddress.QuadPart <
++        (ULONGLONG)DeviceExtension->UncachedExtensionPhysicalBase.QuadPart)
++        return NULL;
++
++    Offset = (ULONGLONG)PhysicalAddress.QuadPart -
++             (ULONGLONG)DeviceExtension->UncachedExtensionPhysicalBase.QuadPart;
++    if (Offset >= DeviceExtension->UncachedExtensionSize)
++        return NULL;
++
++    return (PUCHAR)DeviceExtension->UncachedExtensionVirtualBase + Offset;
+ }
+ 
+ 
+--- a/hal/halx86/legacy/bus/pcibus.c
++++ b/hal/halx86/legacy/bus/pcibus.c
+@@ -752,6 +752,14 @@
+     return Size;
+ }
+ 
++static ULONGLONG NTAPI
++PciSize64(ULONGLONG Base, ULONGLONG Mask)
++{
++    ULONGLONG Size = Mask & Base;
++    Size = Size & ~(Size - 1);
++    return Size;
++}
++
+ NTSTATUS
+ NTAPI
+ HalpAdjustPCIResourceList(IN PBUS_HANDLER BusHandler,
+@@ -813,9 +821,12 @@
+     PCM_PARTIAL_RESOURCE_DESCRIPTOR Descriptor;
+     PCI_SLOT_NUMBER SlotNumber;
+     ULONG WriteBuffer;
++    BOOLEAN Bar64Bit;
++    ULONGLONG BarBase;
++    ULONGLONG BarSize;
+     DPRINT1("WARNING: PCI Slot Resource Assignment is FOOBAR\n");
+ 
+-    /* FIXME: Should handle 64-bit addresses */
++    /* BAR probing below preserves 64-bit memory resources as one descriptor. */
+ 
+     /* Read configuration data */
+     SlotNumber.u.AsULONG = Slot;
+@@ -825,30 +836,42 @@
+     if (PciConfig.VendorID == PCI_INVALID_VENDORID)
+         return STATUS_NO_SUCH_DEVICE;
+ 
+-    /* Read the PCI configuration space for the device and store base address and
+-    size information in temporary storage. Count the number of valid base addresses */
++    /* Probe each BAR and count a 64-bit pair as one resource. */
++    RtlZeroMemory(Size, sizeof(Size));
+     ResourceCount = 0;
+     for (Address = 0; Address < PCI_TYPE0_ADDRESSES; Address++)
+     {
+         if (0xffffffff == PciConfig.u.type0.BaseAddresses[Address])
+             PciConfig.u.type0.BaseAddresses[Address] = 0;
+ 
+-        /* Memory resource */
+-        if (0 != PciConfig.u.type0.BaseAddresses[Address])
+-        {
+-            ResourceCount++;
+-
+-            Offset = (UCHAR)FIELD_OFFSET(PCI_COMMON_CONFIG, u.type0.BaseAddresses[Address]);
++        if (PciConfig.u.type0.BaseAddresses[Address] == 0)
++            continue;
+ 
+-            /* Write 0xFFFFFFFF there */
+-            WriteBuffer = 0xffffffff;
++        ResourceCount++;
++        Offset = (UCHAR)FIELD_OFFSET(PCI_COMMON_CONFIG, u.type0.BaseAddresses[Address]);
++        WriteBuffer = 0xffffffff;
++        HalpWritePCIConfig(BusHandler, SlotNumber, &WriteBuffer, Offset, sizeof(ULONG));
++        HalpReadPCIConfig(BusHandler, SlotNumber, &Size[Address], Offset, sizeof(ULONG));
++        HalpWritePCIConfig(BusHandler, SlotNumber,
++                           &PciConfig.u.type0.BaseAddresses[Address],
++                           Offset,
++                           sizeof(ULONG));
++
++        Bar64Bit = ((PciConfig.u.type0.BaseAddresses[Address] &
++                     PCI_ADDRESS_MEMORY_SPACE) == 0) &&
++                   ((PciConfig.u.type0.BaseAddresses[Address] &
++                     PCI_ADDRESS_MEMORY_TYPE_MASK) == PCI_TYPE_64BIT) &&
++                   (Address + 1 < PCI_TYPE0_ADDRESSES);
++        if (Bar64Bit)
++        {
++            Offset += sizeof(ULONG);
+             HalpWritePCIConfig(BusHandler, SlotNumber, &WriteBuffer, Offset, sizeof(ULONG));
+-
+-            /* Read that figure back from the config space */
+-            HalpReadPCIConfig(BusHandler, SlotNumber, &Size[Address], Offset, sizeof(ULONG));
+-
+-            /* Write back initial value */
+-            HalpWritePCIConfig(BusHandler, SlotNumber, &PciConfig.u.type0.BaseAddresses[Address], Offset, sizeof(ULONG));
++            HalpReadPCIConfig(BusHandler, SlotNumber, &Size[Address + 1], Offset, sizeof(ULONG));
++            HalpWritePCIConfig(BusHandler, SlotNumber,
++                               &PciConfig.u.type0.BaseAddresses[Address + 1],
++                               Offset,
++                               sizeof(ULONG));
++            Address++;
+         }
+     }
+ 
+@@ -862,7 +885,7 @@
+     *AllocatedResources = ExAllocatePoolWithTag(
+         PagedPool,
+         sizeof(CM_RESOURCE_LIST) +
+-        (ResourceCount - 1) * sizeof(CM_PARTIAL_RESOURCE_DESCRIPTOR),
++        (ResourceCount ? ResourceCount - 1 : 0) * sizeof(CM_PARTIAL_RESOURCE_DESCRIPTOR),
+         TAG_HAL);
+ 
+     if (NULL == *AllocatedResources)
+@@ -876,35 +899,69 @@
+     (*AllocatedResources)->List[0].PartialResourceList.Count = ResourceCount;
+     Descriptor = (*AllocatedResources)->List[0].PartialResourceList.PartialDescriptors;
+ 
+-    /* Store configuration information */
++    /* Store configuration information. */
+     for (Address = 0; Address < PCI_TYPE0_ADDRESSES; Address++)
+     {
+-        if (0 != PciConfig.u.type0.BaseAddresses[Address])
++        if (PciConfig.u.type0.BaseAddresses[Address] == 0)
++            continue;
++
++        Bar64Bit = ((PciConfig.u.type0.BaseAddresses[Address] &
++                     PCI_ADDRESS_MEMORY_SPACE) == 0) &&
++                   ((PciConfig.u.type0.BaseAddresses[Address] &
++                     PCI_ADDRESS_MEMORY_TYPE_MASK) == PCI_TYPE_64BIT) &&
++                   (Address + 1 < PCI_TYPE0_ADDRESSES);
++
++        if (Bar64Bit)
+         {
+-            if (PCI_ADDRESS_MEMORY_SPACE ==
+-                (PciConfig.u.type0.BaseAddresses[Address] & 0x1))
+-            {
+-                Descriptor->Type = CmResourceTypeMemory;
+-                Descriptor->ShareDisposition = CmResourceShareDeviceExclusive; /* FIXME I have no idea... */
+-                Descriptor->Flags = CM_RESOURCE_MEMORY_READ_WRITE;             /* FIXME Just a guess */
+-                Descriptor->u.Memory.Start.QuadPart = (PciConfig.u.type0.BaseAddresses[Address] & PCI_ADDRESS_MEMORY_ADDRESS_MASK);
+-                Descriptor->u.Memory.Length = PciSize(Size[Address], PCI_ADDRESS_MEMORY_ADDRESS_MASK);
+-            }
+-            else if (PCI_ADDRESS_IO_SPACE ==
+-                (PciConfig.u.type0.BaseAddresses[Address] & 0x1))
+-            {
+-                Descriptor->Type = CmResourceTypePort;
+-                Descriptor->ShareDisposition = CmResourceShareDeviceExclusive; /* FIXME I have no idea... */
+-                Descriptor->Flags = CM_RESOURCE_PORT_IO;                       /* FIXME Just a guess */
+-                Descriptor->u.Port.Start.QuadPart = PciConfig.u.type0.BaseAddresses[Address] &= PCI_ADDRESS_IO_ADDRESS_MASK;
+-                Descriptor->u.Port.Length = PciSize(Size[Address], PCI_ADDRESS_IO_ADDRESS_MASK & 0xffff);
+-            }
+-            else
++            BarBase = ((ULONGLONG)PciConfig.u.type0.BaseAddresses[Address] &
++                       PCI_ADDRESS_MEMORY_ADDRESS_MASK) |
++                      ((ULONGLONG)PciConfig.u.type0.BaseAddresses[Address + 1] << 32);
++            BarSize = ((ULONGLONG)Size[Address] & PCI_ADDRESS_MEMORY_ADDRESS_MASK) |
++                      ((ULONGLONG)Size[Address + 1] << 32);
++            BarSize = PciSize64(BarSize, 0xFFFFFFFFFFFFFFF0ULL);
++
++            if (BarSize > MAXULONG)
+             {
+-                ASSERT(FALSE);
+-                return STATUS_UNSUCCESSFUL;
++                ExFreePool(*AllocatedResources);
++                *AllocatedResources = NULL;
++                return STATUS_NOT_SUPPORTED;
+             }
++
++            Descriptor->Type = CmResourceTypeMemory;
++            Descriptor->ShareDisposition = CmResourceShareDeviceExclusive;
++            Descriptor->Flags = CM_RESOURCE_MEMORY_READ_WRITE;
++            Descriptor->u.Memory.Start.QuadPart = (LONGLONG)BarBase;
++            Descriptor->u.Memory.Length = (ULONG)BarSize;
+             Descriptor++;
++            Address++;
++        }
++        else if (PCI_ADDRESS_MEMORY_SPACE ==
++                 (PciConfig.u.type0.BaseAddresses[Address] & 0x1))
++        {
++            Descriptor->Type = CmResourceTypeMemory;
++            Descriptor->ShareDisposition = CmResourceShareDeviceExclusive;
++            Descriptor->Flags = CM_RESOURCE_MEMORY_READ_WRITE;
++            Descriptor->u.Memory.Start.QuadPart =
++                PciConfig.u.type0.BaseAddresses[Address] & PCI_ADDRESS_MEMORY_ADDRESS_MASK;
++            Descriptor->u.Memory.Length = PciSize(Size[Address], PCI_ADDRESS_MEMORY_ADDRESS_MASK);
++            Descriptor++;
++        }
++        else if (PCI_ADDRESS_IO_SPACE ==
++                 (PciConfig.u.type0.BaseAddresses[Address] & 0x1))
++        {
++            Descriptor->Type = CmResourceTypePort;
++            Descriptor->ShareDisposition = CmResourceShareDeviceExclusive;
++            Descriptor->Flags = CM_RESOURCE_PORT_IO;
++            Descriptor->u.Port.Start.QuadPart =
++                PciConfig.u.type0.BaseAddresses[Address] & PCI_ADDRESS_IO_ADDRESS_MASK;
++            Descriptor->u.Port.Length = PciSize(Size[Address], PCI_ADDRESS_IO_ADDRESS_MASK & 0xffff);
++            Descriptor++;
++        }
++        else
++        {
++            ExFreePool(*AllocatedResources);
++            *AllocatedResources = NULL;
++            return STATUS_UNSUCCESSFUL;
+         }
+     }
+ 
+--- a/ntoskrnl/CMakeLists.txt
++++ b/ntoskrnl/CMakeLists.txt
+@@ -17,7 +17,7 @@
+ spec2def(ntoskrnl.exe ntoskrnl.spec ADD_IMPORTLIB)
+ 
+ # Link GCC stack protector lib
+-if (STACK_PROTECTOR)
++if (STACK_PROTECTOR OR SYSCALL_STACK_PROTECTOR)
+     target_link_libraries(libntoskrnl INTERFACE gcc_ssp_nt)
+ endif()
+ 
+@@ -44,11 +44,17 @@
+     ${CMAKE_CURRENT_BINARY_DIR}/ntoskrnl.def)
+ set_module_type(ntoskrnl kernel)
+ 
++if(SYSCALL_STACK_PROTECTOR AND ARCH STREQUAL "amd64" AND
++   (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID STREQUAL "Clang"))
++    # Only functions explicitly marked with stack_protect are instrumented.
++    target_compile_options(ntoskrnl PRIVATE -fstack-protector-explicit)
++endif()
++
+ source_group(TREE ${REACTOS_SOURCE_DIR}/ntoskrnl PREFIX "Source Files" FILES ${NTOSKRNL_SOURCE})
+ 
+ target_link_libraries(ntoskrnl ntoskrnl_vista cportlib csq ${PSEH_LIB} arbiter cmlib ntlsalib rtl rtl_vista ${ROSSYM_LIB} libcntpr setjmp wdmguid poguid ioevent)
+ 
+-if(STACK_PROTECTOR)
++if(STACK_PROTECTOR OR SYSCALL_STACK_PROTECTOR)
+     target_link_libraries(ntoskrnl gcc_ssp_nt)
+ endif()
+ 
+--- a/ntoskrnl/config/cmsysini.c
++++ b/ntoskrnl/config/cmsysini.c
+@@ -2312,7 +2312,7 @@
+     /* Set the 'CurrentBuildNumber' value */
+     RtlInitUnicodeString(&ValueName, L"CurrentBuildNumber");
+     RtlInitEmptyUnicodeString(&ValueData, Buffer, sizeof(Buffer));
+-    RtlIntegerToUnicodeString(NtBuildNumber & 0xFFFF, 10, &ValueData);
++    RtlIntegerToUnicodeString(NtCompatibilityBuildNumber, 10, &ValueData);
+     NtSetValueKey(CurrentVersionKeyHandle,
+                   &ValueName,
+                   0,
+--- a/ntoskrnl/ex/init.c
++++ b/ntoskrnl/ex/init.c
+@@ -50,6 +50,11 @@
+ ULONG NtBuildNumber = VER_PRODUCTBUILD;
+ #endif
+ 
++/* NT compatibility version reported to NT-compatible callers */
++ULONG NtCompatibilityMajorVersion = ROS_NT10_COMPAT_MAJOR_VERSION;
++ULONG NtCompatibilityMinorVersion = ROS_NT10_COMPAT_MINOR_VERSION;
++ULONG NtCompatibilityBuildNumber = REACTOS_NT_COMPAT_BUILD;
++
+ /* NT System Info */
+ ULONG NtGlobalFlag = 0;
+ ULONG ExSuiteMask;
+@@ -1257,12 +1262,12 @@
+         KeBugCheckEx(PHASE0_INITIALIZATION_FAILED, Status, 0, 0, 0);
+     }
+ 
+-    /* Add our version */
++    /* Add the NT compatibility version */
+     Status = RtlStringCbPrintfA(VersionBuffer,
+                                 sizeof(VersionBuffer),
+                                 "%u.%u",
+-                                VER_PRODUCTMAJORVERSION,
+-                                VER_PRODUCTMINORVERSION);
++                                NtCompatibilityMajorVersion,
++                                NtCompatibilityMinorVersion);
+     if (!NT_SUCCESS(Status))
+     {
+         /* Fail */
+@@ -1330,8 +1335,8 @@
+     SharedUserData->TickCountMultiplier = ExpTickCountMultiplier;
+ 
+     /* Set the OS Version */
+-    SharedUserData->NtMajorVersion = NtMajorVersion;
+-    SharedUserData->NtMinorVersion = NtMinorVersion;
++    SharedUserData->NtMajorVersion = NtCompatibilityMajorVersion;
++    SharedUserData->NtMinorVersion = NtCompatibilityMinorVersion;
+ 
+     /* Set the machine type */
+     SharedUserData->ImageNumberLow = IMAGE_FILE_MACHINE_NATIVE;
+--- a/ntoskrnl/include/internal/ex.h
++++ b/ntoskrnl/include/internal/ex.h
+@@ -47,6 +47,9 @@
+ extern ULONG NtMajorVersion;
+ extern ULONG NtMinorVersion;
+ extern ULONG NtBuildNumber;
++extern ULONG NtCompatibilityMajorVersion;
++extern ULONG NtCompatibilityMinorVersion;
++extern ULONG NtCompatibilityBuildNumber;
+ extern ULONG CmNtSpBuildNumber;
+ extern ULONG CmNtCSDVersion;
+ extern ULONG CmNtCSDReleaseType;
+--- a/ntoskrnl/include/ntoskrnl.h
++++ b/ntoskrnl/include/ntoskrnl.h
+@@ -26,6 +26,7 @@
+ /* Version Data */
+ #undef __MSVCRT__
+ #include <psdk/ntverp.h>
++#include <reactos/nt10compat.h>
+ 
+ /* DDK/IFS/NDK Headers */
+ #define _REALLY_GET_CALLERS_CALLER
+--- a/ntoskrnl/io/iomgr/irq.c
++++ b/ntoskrnl/io/iomgr/irq.c
+@@ -201,6 +201,9 @@
+ {
+     PAGED_CODE();
+ 
++    if (!Parameters)
++        return STATUS_INVALID_PARAMETER;
++
+     switch (Parameters->Version)
+     {
+         case CONNECT_FULLY_SPECIFIED:
+@@ -209,14 +212,16 @@
+             //TODO: We don't do anything for the group type
+             return IopConnectInterruptExFullySpecific(Parameters);
+         case CONNECT_MESSAGE_BASED:
+-            DPRINT1("FIXME: Message based interrupts are UNIMPLEMENTED\n");
+-            break;
++            DPRINT1("Message based interrupts are not supported yet\n");
++            return STATUS_NOT_SUPPORTED;
+         case CONNECT_LINE_BASED:
+-            DPRINT1("FIXME: Line based interrupts are UNIMPLEMENTED\n");
+-            break;
++            DPRINT1("Line based interrupt parameters are not supported yet\n");
++            return STATUS_NOT_SUPPORTED;
++        default:
++            return STATUS_INVALID_PARAMETER;
+     }
+ 
+-    return STATUS_SUCCESS;
++    return STATUS_INVALID_PARAMETER;
+ }
+ 
+ VOID
+--- a/ntoskrnl/ke/amd64/kiinit.c
++++ b/ntoskrnl/ke/amd64/kiinit.c
+@@ -187,6 +187,15 @@
+         KeBugCheck(0);
+     }
+ 
++    /*
++     * CPUID advertises the NX feature, but page-table execute-disable bits
++     * are only architecturally active after EFER.NXE is set.  The loader
++     * enables long mode (EFER.LME) but deliberately does not own this
++     * kernel mitigation, so enable NXE on every processor before publishing
++     * the DEP policy to user mode.
++     */
++    __writemsr(X86_MSR_EFER, __readmsr(X86_MSR_EFER) | EFER_NXE);
++
+     /* Set DEP to always on */
+     SharedUserData->NXSupportPolicy = NX_SUPPORT_POLICY_ALWAYSON;
+     FeatureBits |= KF_NX_ENABLED;
+--- a/ntoskrnl/ke/amd64/traphandler.c
++++ b/ntoskrnl/ke/amd64/traphandler.c
+@@ -133,6 +133,13 @@
+     return (NTSTATUS)KeGetCurrentThread()->TrapFrame->Rax;
+ }
+ 
++#if defined(__GNUC__) || defined(__clang__)
++#define ROS_SYSCALL_STACK_PROTECTED __attribute__((noinline, stack_protect))
++#else
++#define ROS_SYSCALL_STACK_PROTECTED
++#endif
++
++ROS_SYSCALL_STACK_PROTECTED
+ PVOID
+ KiSystemCallHandler(
+     VOID)
+@@ -266,6 +273,7 @@
+ 
+     return (PVOID)DescriptorTable->Base[ServiceNumber];
+ }
++#undef ROS_SYSCALL_STACK_PROTECTED
+ 
+ 
+ // FIXME: we need to
+--- a/ntoskrnl/mm/ARM3/procsup.c
++++ b/ntoskrnl/mm/ARM3/procsup.c
+@@ -652,9 +652,9 @@
+         //
+         // Default Version Data (could get changed below)
+         //
+-        Peb->OSMajorVersion = NtMajorVersion;
+-        Peb->OSMinorVersion = NtMinorVersion;
+-        Peb->OSBuildNumber = (USHORT)(NtBuildNumber & 0x3FFF);
++        Peb->OSMajorVersion = NtCompatibilityMajorVersion;
++        Peb->OSMinorVersion = NtCompatibilityMinorVersion;
++        Peb->OSBuildNumber = (USHORT)NtCompatibilityBuildNumber;
+         Peb->OSPlatformId = VER_PLATFORM_WIN32_NT;
+         Peb->OSCSDVersion = (USHORT)CmNtCSDVersion;
+ 
+--- a/ntoskrnl/mm/amd64/init.c
++++ b/ntoskrnl/mm/amd64/init.c
+@@ -119,13 +119,16 @@
+     PVOID StartAddress,
+     PVOID EndAddress)
+ {
+-    PMMPDE PointerPpe;
++    PMMPDE PointerPpe, LastPpe;
+     MMPDE TmplPde = ValidKernelPde;
+ 
+-    /* Loop the PPEs */
+-    for (PointerPpe = MiAddressToPpe(StartAddress);
+-         PointerPpe <= MiAddressToPpe(EndAddress);
+-         PointerPpe++)
++    PointerPpe = MiAddressToPpe(StartAddress);
++    LastPpe = MiAddressToPpe(EndAddress);
++    if (PointerPpe > LastPpe)
++        return;
++
++    /* Loop the PPEs without incrementing past the final table entry. */
++    for (;; PointerPpe++)
+     {
+         /* Check if its already mapped */
+         if (!PointerPpe->u.Hard.Valid)
+@@ -137,6 +140,9 @@
+             /* Zero out the page table */
+             RtlZeroMemory(MiPteToAddress(PointerPpe), PAGE_SIZE);
+         }
++
++        if (PointerPpe == LastPpe)
++            break;
+     }
+ }
+ 
+@@ -146,13 +152,16 @@
+     PVOID StartAddress,
+     PVOID EndAddress)
+ {
+-    PMMPDE PointerPde;
++    PMMPDE PointerPde, LastPde;
+     MMPDE TmplPde = ValidKernelPde;
+ 
+-    /* Loop the PDEs */
+-    for (PointerPde = MiAddressToPde(StartAddress);
+-         PointerPde <= MiAddressToPde(EndAddress);
+-         PointerPde++)
++    PointerPde = MiAddressToPde(StartAddress);
++    LastPde = MiAddressToPde(EndAddress);
++    if (PointerPde > LastPde)
++        return;
++
++    /* Loop the PDEs without incrementing past the final table entry. */
++    for (;; PointerPde++)
+     {
+         /* Check if its already mapped */
+         if (!PointerPde->u.Hard.Valid)
+@@ -164,6 +173,9 @@
+             /* Zero out the page table */
+             RtlZeroMemory(MiPteToAddress(PointerPde), PAGE_SIZE);
+         }
++
++        if (PointerPde == LastPde)
++            break;
+     }
+ }
+ 
+@@ -173,13 +185,16 @@
+     PVOID StartAddress,
+     PVOID EndAddress)
+ {
+-    PMMPTE PointerPte;
++    PMMPTE PointerPte, LastPte;
+     MMPTE TmplPte = ValidKernelPte;
+ 
+-    /* Loop the PTEs */
+-    for (PointerPte = MiAddressToPte(StartAddress);
+-         PointerPte <= MiAddressToPte(EndAddress);
+-         PointerPte++)
++    PointerPte = MiAddressToPte(StartAddress);
++    LastPte = MiAddressToPte(EndAddress);
++    if (PointerPte > LastPte)
++        return;
++
++    /* Loop the PTEs without incrementing past the final table entry. */
++    for (;; PointerPte++)
+     {
+         /* Check if its already mapped */
+         if (!PointerPte->u.Hard.Valid)
+@@ -191,6 +206,9 @@
+             /* Zero out the page (FIXME: not always neccessary) */
+             RtlZeroMemory(MiPteToAddress(PointerPte), PAGE_SIZE);
+         }
++
++        if (PointerPte == LastPte)
++            break;
+     }
+ }
+ 
+@@ -203,10 +221,20 @@
+     MMPTE TmplPte, *PointerPxe;
+     PFN_NUMBER PxePfn;
+ 
+-    /* Get current directory base */
++    /* Get current directory base. Preserve the PFN width before shifting. */
+     PxePfn = ((PMMPTE)PXE_SELFMAP)->u.Hard.PageFrameNumber;
+-    PxePhysicalAddress = PxePfn << PAGE_SHIFT;
+-    ASSERT(PxePhysicalAddress == __readcr3());
++    PxePhysicalAddress = (ULONG64)PxePfn << PAGE_SHIFT;
++    if (PxePfn > MmHighestPhysicalPage ||
++        (PxePhysicalAddress & (PAGE_SIZE - 1)) != 0 ||
++        PxePhysicalAddress != (ULONG64)__readcr3())
++    {
++        KeBugCheckEx(MEMORY_MANAGEMENT,
++                     0x100,
++                     PxePhysicalAddress,
++                     __readcr3(),
++                     0);
++        return;
++    }
+ 
+     /* Set directory base for the system process */
+     PsGetCurrentProcess()->Pcb.DirectoryTableBase[0] = PxePhysicalAddress;
+@@ -253,7 +281,13 @@
+         }
+     }
+     PxePfn = PFN_FROM_PXE(MiAddressToPxe((PVOID)HYPER_SPACE));
+-    PsGetCurrentProcess()->Pcb.DirectoryTableBase[1] = PxePfn << PAGE_SHIFT;
++    if (PxePfn > MmHighestPhysicalPage)
++    {
++        KeBugCheckEx(MEMORY_MANAGEMENT, 0x101, PxePfn, 0, 0);
++        return;
++    }
++    PsGetCurrentProcess()->Pcb.DirectoryTableBase[1] =
++        (ULONG64)PxePfn << PAGE_SHIFT;
+ 
+     /* Map PPEs for paged pool */
+     MiMapPPEs(MmPagedPoolStart, MmPagedPoolEnd);
+@@ -306,10 +340,14 @@
+     /* Check if no registry setting was set, or if the setting was too low */
+     if (MmSizeOfNonPagedPoolInBytes < MmMinimumNonPagedPoolSize)
+     {
+-        /* Start with the minimum (256 KB) and add 32 KB for each MB above 4 */
++        /* Start with the minimum (256 KB) and add 32 KB for each MB above 4. */
+         MmSizeOfNonPagedPoolInBytes = MmMinimumNonPagedPoolSize;
+-        MmSizeOfNonPagedPoolInBytes += (MmNumberOfPhysicalPages - 1024) /
+-                                       256 * MmMinAdditionNonPagedPoolPerMb;
++        if (MmNumberOfPhysicalPages > 1024)
++        {
++            MmSizeOfNonPagedPoolInBytes +=
++                (MmNumberOfPhysicalPages - 1024) / 256 *
++                MmMinAdditionNonPagedPoolPerMb;
++        }
+     }
+ 
+     /* Check if the registy setting or our dynamic calculation was too high */
+@@ -319,11 +357,23 @@
+         MmSizeOfNonPagedPoolInBytes = MI_MAX_INIT_NONPAGED_POOL_SIZE;
+     }
+ 
+-    /* Check if a percentage cap was set through the registry */
++    /* Apply a registry percentage cap without overflowing 32-bit
++     * intermediates. Keep the architectural minimum pool size intact. */
+     if (MmMaximumNonPagedPoolPercent)
+     {
+-        /* Don't feel like supporting this right now */
+-        UNIMPLEMENTED;
++        ULONG Percent = MmMaximumNonPagedPoolPercent;
++        ULONG64 MaximumPoolBytes;
++
++        if (Percent > 100)
++            Percent = 100;
++
++        MaximumPoolBytes = ((ULONG64)MmNumberOfPhysicalPages * Percent / 100) <<
++                           PAGE_SHIFT;
++        if (MaximumPoolBytes < MmMinimumNonPagedPoolSize)
++            MaximumPoolBytes = MmMinimumNonPagedPoolSize;
++
++        if (MmSizeOfNonPagedPoolInBytes > MaximumPoolBytes)
++            MmSizeOfNonPagedPoolInBytes = (SIZE_T)MaximumPoolBytes;
+     }
+ 
+     /* Page-align the nonpaged pool size */
+@@ -414,13 +464,16 @@
+ {
+     PMMPFN Pfn;
+     PMMPDE PointerPde;
++    PFN_NUMBER PdeFrameIndex;
+ 
+-    /* Get the pfn entry for this page */
++    if (!PointerPte || PageFrameIndex > MmHighestPhysicalPage)
++        return;
++
++    /* Get the PFN entry only after validating the index. */
+     Pfn = MiGetPfnEntry(PageFrameIndex);
+ 
+     /* Check if it's valid memory */
+-    if ((PageFrameIndex <= MmHighestPhysicalPage) &&
+-        (MmIsAddressValid(Pfn)) &&
++    if (MmIsAddressValid(Pfn) &&
+         (Pfn->u3.e1.PageLocation == ActiveAndValid))
+     {
+         /* Setup the PFN entry */
+@@ -434,10 +487,18 @@
+         Pfn->u4.PteFrame = PFN_FROM_PTE(MiAddressToPte(PointerPte));
+     }
+ 
+-    /* Increase the shared count of the PFN entry for the PDE */
++    /* Increase the shared count of the PFN entry for the PDE. */
+     PointerPde = MiAddressToPde(MiPteToAddress(PointerPte));
+-    Pfn = MiGetPfnEntry(PFN_FROM_PTE(PointerPde));
+-    Pfn->u2.ShareCount++;
++    if (!PointerPde)
++        return;
++
++    PdeFrameIndex = PFN_FROM_PTE(PointerPde);
++    if (PdeFrameIndex > MmHighestPhysicalPage)
++        return;
++
++    Pfn = MiGetPfnEntry(PdeFrameIndex);
++    if (MmIsAddressValid(Pfn))
++        Pfn->u2.ShareCount++;
+ }
+ 
+ CODE_SEG("INIT")
+@@ -553,6 +614,14 @@
+ 
+     ASSERT(!MiIsMemoryTypeInvisible(MemoryType));
+ 
++    if (!PageCount || BasePage > MmHighestPhysicalPage ||
++        PageCount > (MmHighestPhysicalPage - BasePage + 1))
++    {
++        DPRINT1("Ignoring invalid PFN descriptor: base=0x%I64x count=0x%I64x type=%lu\n",
++                (ULONG64)BasePage, (ULONG64)PageCount, (ULONG)MemoryType);
++        return;
++    }
++
+     /* Check if the memory is free */
+     if (MiIsMemoryTypeFree(MemoryType))
+     {
+@@ -593,8 +662,19 @@
+     }
+     else if (MemoryType == LoaderBad)
+     {
+-        // FIXME: later
+-        ASSERT(FALSE);
++        /* Bad pages must remain unavailable. Do not insert them into any
++         * free/zero/standby list, since the generic allocator would reuse
++         * them. BadPageList is a valid PFN state without free-list linkage. */
++        Pfn = &MmPfnDatabase[BasePage];
++        while (PageCount--)
++        {
++            Pfn->u1.Flink = 0;
++            Pfn->u2.ShareCount = 0;
++            Pfn->u3.e1.PageLocation = BadPageList;
++            Pfn->u3.e2.ReferenceCount = 0;
++            Pfn->u3.e1.CacheAttribute = MiNonCached;
++            Pfn++;
++        }
+     }
+     else
+     {
+@@ -649,9 +729,15 @@
+         /* If this is the free descriptor, use the copy instead */
+         if (Descriptor == MxFreeDescriptor) Descriptor = &MxOldFreeDescriptor;
+ 
+-        /* Get the range for this descriptor */
++        /* Get and validate the range for this descriptor. */
+         BasePage = Descriptor->BasePage;
+         PageCount = Descriptor->PageCount;
++        if (BasePage > MmHighestPhysicalPage)
++            continue;
++        if (PageCount > (MmHighestPhysicalPage - BasePage + 1))
++            PageCount = MmHighestPhysicalPage - BasePage + 1;
++        if (!PageCount)
++            continue;
+ 
+         /* Map the pages for the database */
+         MiMapPTEs(&MmPfnDatabase[BasePage],
+@@ -673,10 +759,19 @@
+     PageCount = MxFreeDescriptor->PageCount;
+     MiAddDescriptorToDatabase(BasePage, PageCount, LoaderFree);
+ 
+-    /* And finally the memory we used */
++    /* And finally the memory we used. Avoid unsigned underflow if a
++     * malformed loader descriptor reverses the expected order. */
+     BasePage = MxOldFreeDescriptor.BasePage;
+-    PageCount = MxFreeDescriptor->BasePage - BasePage;
+-    MiAddDescriptorToDatabase(BasePage, PageCount, LoaderMemoryData);
++    if (MxFreeDescriptor->BasePage >= BasePage)
++    {
++        PageCount = MxFreeDescriptor->BasePage - BasePage;
++        MiAddDescriptorToDatabase(BasePage, PageCount, LoaderMemoryData);
++    }
++    else
++    {
++        DPRINT1("Invalid free-memory descriptor order: old=0x%lx free=0x%lx\\n",
++                BasePage, MxFreeDescriptor->BasePage);
++    }
+ 
+     /* Reset the descriptor back so we can create the correct memory blocks */
+     *MxFreeDescriptor = MxOldFreeDescriptor;
+--- a/ntoskrnl/ntkrnlmp/CMakeLists.txt
++++ b/ntoskrnl/ntkrnlmp/CMakeLists.txt
+@@ -32,8 +32,14 @@
+ set_module_type(ntkrnlmp kernel)
+ target_compile_definitions(ntkrnlmp PRIVATE CONFIG_SMP)
+ 
++if(SYSCALL_STACK_PROTECTOR AND ARCH STREQUAL "amd64" AND
++   (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID STREQUAL "Clang"))
++    # Only functions explicitly marked with stack_protect are instrumented.
++    target_compile_options(ntkrnlmp PRIVATE -fstack-protector-explicit)
++endif()
++
+ # dynamic analysis switches
+-if(STACK_PROTECTOR)
++if(STACK_PROTECTOR OR SYSCALL_STACK_PROTECTOR)
+     target_link_libraries(ntkrnlmp gcc_ssp_nt)
+ endif()
+ 
+--- a/ntoskrnl/rtl/misc.c
++++ b/ntoskrnl/rtl/misc.c
+@@ -42,10 +42,17 @@
+ {
+     PAGED_CODE();
+ 
++    if (!lpVersionInformation ||
++        (lpVersionInformation->dwOSVersionInfoSize != sizeof(RTL_OSVERSIONINFOW) &&
++         lpVersionInformation->dwOSVersionInfoSize != sizeof(RTL_OSVERSIONINFOEXW)))
++    {
++        return STATUS_INVALID_PARAMETER;
++    }
++
+     /* Return the basics */
+-    lpVersionInformation->dwMajorVersion = NtMajorVersion;
+-    lpVersionInformation->dwMinorVersion = NtMinorVersion;
+-    lpVersionInformation->dwBuildNumber = NtBuildNumber & 0x3FFF;
++    lpVersionInformation->dwMajorVersion = NtCompatibilityMajorVersion;
++    lpVersionInformation->dwMinorVersion = NtCompatibilityMinorVersion;
++    lpVersionInformation->dwBuildNumber = NtCompatibilityBuildNumber;
+     lpVersionInformation->dwPlatformId = VER_PLATFORM_WIN32_NT;
+ 
+     /* Check if this is the extended version */
+--- a/sdk/cmake/config.cmake
++++ b/sdk/cmake/config.cmake
+@@ -107,8 +107,11 @@
+                            "CMAKE_BUILD_TYPE STREQUAL Debug" OFF)
+ endif()
+ 
+-if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
++if((CMAKE_C_COMPILER_ID STREQUAL "GNU") OR
++   (CMAKE_C_COMPILER_ID STREQUAL "Clang"))
+     option(STACK_PROTECTOR "Whether to enable the GCC stack checker while compiling" OFF)
++    option(SYSCALL_STACK_PROTECTOR
++           "Whether to protect the AMD64 system-call dispatcher explicitly" ON)
+ endif()
+ 
+ set(USE_DUMMY_PSEH FALSE CACHE BOOL
+--- a/sdk/include/reactos/version.cmake
++++ b/sdk/include/reactos/version.cmake
+@@ -1,5 +1,14 @@
+ option(NO_REACTOS_BUILDNO "If true, disables the generation of buildno.h and version.h for each configure" OFF)
+ 
++set(REACTOS_NT_COMPAT_BUILD "19045" CACHE STRING
++    "NT compatibility build reported to NT-compatible callers (19045 or 22621)")
++set_property(CACHE REACTOS_NT_COMPAT_BUILD PROPERTY STRINGS "19045" "22621")
++if(NOT REACTOS_NT_COMPAT_BUILD STREQUAL "19045" AND
++   NOT REACTOS_NT_COMPAT_BUILD STREQUAL "22621")
++    message(FATAL_ERROR "REACTOS_NT_COMPAT_BUILD must be 19045 or 22621")
++endif()
++add_compile_definitions(REACTOS_NT_COMPAT_BUILD=${REACTOS_NT_COMPAT_BUILD})
++
+ if (NOT NO_REACTOS_BUILDNO)
+     string(TIMESTAMP KERNEL_VERSION_BUILD %Y%m%d UTC)
+ else()
+--- a/sdk/lib/CMakeLists.txt
++++ b/sdk/lib/CMakeLists.txt
+@@ -35,7 +35,7 @@
+ add_subdirectory(fast486)
+ add_subdirectory(fslib)
+ 
+-if(STACK_PROTECTOR)
++if(STACK_PROTECTOR OR SYSCALL_STACK_PROTECTOR)
+     add_subdirectory(gcc_ssp)
+ endif()
+ 
+--- /dev/null
++++ a/sdk/include/reactos/nt10compat.h
+@@ -0,0 +1,33 @@
++/*
++ * COPYRIGHT:   See COPYING in the top level directory
++ * PROJECT:     ReactOS compatibility layer
++ * FILE:        sdk/include/reactos/nt10compat.h
++ * PURPOSE:     Central NT 10.0 compatibility policy
++ */
++
++#ifndef _REACTOS_NT10COMPAT_H_
++#define _REACTOS_NT10COMPAT_H_
++
++/*
++ * The compatibility version is deliberately separate from the ReactOS
++ * product version.  It describes the version exposed to NT-compatible
++ * callers, not the version used by resources and build diagnostics.
++ */
++#define ROS_NT10_COMPAT_MAJOR_VERSION 10UL
++#define ROS_NT10_COMPAT_MINOR_VERSION 0UL
++#define ROS_NT10_COMPAT_WIN10_BUILD   19045UL
++#define ROS_NT10_COMPAT_WIN11_BUILD   22621UL
++
++#ifndef REACTOS_NT_COMPAT_BUILD
++#define REACTOS_NT_COMPAT_BUILD ROS_NT10_COMPAT_WIN10_BUILD
++#endif
++
++#if (REACTOS_NT_COMPAT_BUILD != ROS_NT10_COMPAT_WIN10_BUILD) && \
++    (REACTOS_NT_COMPAT_BUILD != ROS_NT10_COMPAT_WIN11_BUILD)
++#error REACTOS_NT_COMPAT_BUILD must be 19045 or 22621
++#endif
++
++#define ROS_NT10_COMPAT_IS_WIN11 \
++    (REACTOS_NT_COMPAT_BUILD >= ROS_NT10_COMPAT_WIN11_BUILD)
++
++#endif /* _REACTOS_NT10COMPAT_H_ */

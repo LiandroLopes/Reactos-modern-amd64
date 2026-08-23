@@ -1,0 +1,920 @@
+--- /home/ubuntu/work/reactos-audit/guide-final/baseline-reactos/reactos-master/drivers/bus/acpi/CMakeLists.txt	2026-08-19 20:55:52.000000000 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/bus/acpi/CMakeLists.txt	2026-08-21 11:08:04.052290474 +0000
+@@ -1,4 +1,5 @@
+ 
++# Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
+ include_directories(
+     include
+     acpica/include)
+@@ -196,6 +197,7 @@
+     interface.c
+     pnp.c
+     power.c
++    release30_power.c
+     buspdo.c
+     main.c)
+ 
+--- /home/ubuntu/work/reactos-audit/guide-final/baseline-reactos/reactos-master/drivers/bus/acpi/precomp.h	2026-08-19 20:55:52.000000000 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/bus/acpi/precomp.h	2026-08-21 11:07:45.112390445 +0000
+@@ -1,6 +1,8 @@
+ #ifndef _ACPI_PCH_
+ #define _ACPI_PCH_
+ 
++/* Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>. */
++
+ #include <stdio.h>
+ 
+ #include <acpi.h>
+@@ -16,5 +18,6 @@
+ #include <wdmguid.h>
+ #include <acpiioct.h>
+ #include <ntintsafe.h>
++#include "include/release30_power.h"
+ 
+ #endif /* _ACPI_PCH_ */
+--- /home/ubuntu/work/reactos-audit/guide-final/baseline-reactos/reactos-master/drivers/bus/acpi/power.c	2026-08-19 20:55:52.000000000 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/bus/acpi/power.c	2026-08-21 11:06:41.422168742 +0000
+@@ -3,6 +3,8 @@
+ #define NDEBUG
+ #include <debug.h>
+ 
++/* Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>. */
++
+ NTSTATUS
+ NTAPI
+ Bus_Power (
+@@ -56,8 +58,9 @@
+     POWER_STATE_TYPE    powerType;
+     PIO_STACK_LOCATION  stack;
+ 	ULONG AcpiState;
+-	ACPI_STATUS AcpiStatus;
+-    SYSTEM_POWER_STATE  oldPowerState;
++	    ACPI_STATUS AcpiStatus;
++    SYSTEM_POWER_STATE oldPowerState;
++    BOOLEAN InvokeAcpi;
+ 
+     stack = IoGetCurrentIrpStackLocation (Irp);
+     powerType = stack->Parameters.Power.Type;
+@@ -71,44 +74,52 @@
+                DbgSystemPowerString(powerState.SystemState) :\
+                DbgDevicePowerString(powerState.DeviceState)));
+ 
+-  if (powerType == SystemPowerState)
+-  {
+-    switch (powerState.SystemState) {
+-    case PowerSystemSleeping1:
+-      AcpiState = ACPI_STATE_S1;
+-      break;
+-    case PowerSystemSleeping2:
+-      AcpiState = ACPI_STATE_S2;
+-      break;
+-    case PowerSystemSleeping3:
+-      AcpiState = ACPI_STATE_S3;
+-      break;
+-    case PowerSystemHibernate:
+-      AcpiState = ACPI_STATE_S4;
+-      break;
+-    case PowerSystemShutdown:
+-      AcpiState = ACPI_STATE_S5;
+-      break;
+-    default:
+-      AcpiState = ACPI_STATE_UNKNOWN;
+-      ASSERT(FALSE);
+-      break;
++        if (powerType == SystemPowerState)
++        {
++            status = Release30PowerTranslateSystemState(powerState.SystemState,
++                                                        &AcpiState,
++                                                        &InvokeAcpi);
++            if (!NT_SUCCESS(status))
++            {
++                DPRINT1("Unsupported ACPI system power state %u (0x%08lx)\n",
++                        powerState.SystemState,
++                        status);
++            }
++            else if (InvokeAcpi)
++            {
++                oldPowerState = Data->Common.SystemPowerState;
++                AcpiStatus = acpi_suspend(AcpiState);
++                if (!ACPI_SUCCESS(AcpiStatus))
++                {
++                    DPRINT1("Failed to enter ACPI state %lu (Status 0x%X)\n",
++                            AcpiState, AcpiStatus);
++                    Data->Common.SystemPowerState = oldPowerState;
++                    status = STATUS_UNSUCCESSFUL;
++                }
++                else
++                {
++                    Data->Common.SystemPowerState = powerState.SystemState;
++                }
++            }
++            else
++            {
++                /* Working/S0 is a state update, not a firmware sleep call. */
++                Data->Common.SystemPowerState = powerState.SystemState;
++            }
++        }
+     }
+-      oldPowerState = Data->Common.SystemPowerState;
+-      Data->Common.SystemPowerState = powerState.SystemState;
+-      AcpiStatus = acpi_suspend(AcpiState);
+-      if (!ACPI_SUCCESS(AcpiStatus)) {
+-        DPRINT1("Failed to enter sleep state %d (Status 0x%X)\n",
+-          AcpiState, AcpiStatus);
+-        Data->Common.SystemPowerState = oldPowerState;
+-        status = STATUS_UNSUCCESSFUL;
+-      }
+-  }
++
++    /* A firmware failure must not be overwritten by the lower driver. */
++    if (!NT_SUCCESS(status))
++    {
++        Irp->IoStatus.Status = status;
++        IoCompleteRequest(Irp, IO_NO_INCREMENT);
++        return status;
+     }
+-    PoStartNextPowerIrp (Irp);
++
++    PoStartNextPowerIrp(Irp);
+     IoSkipCurrentIrpStackLocation(Irp);
+-    status =  PoCallDriver (Data->NextLowerDriver, Irp);
+-    return status;
++    return PoCallDriver(Data->NextLowerDriver, Irp);
+ }
+ 
+ 
+--- /home/ubuntu/work/reactos-audit/guide-final/baseline-reactos/reactos-master/drivers/bus/acpi/buspdo.c	2026-08-19 20:55:52.000000000 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/bus/acpi/buspdo.c	2026-08-21 11:07:12.330361668 +0000
+@@ -1,6 +1,8 @@
+ #ifndef UNIT_TEST
+ #include "precomp.h"
+ 
++/* Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>. */
++
+ #include <initguid.h>
+ #include <poclass.h>
+ 
+@@ -393,9 +395,8 @@
+         }
+     }
+ 
+-    // We can wake the system from D1
+-    deviceCapabilities->DeviceWake = PowerDeviceD1;
+-
++    /* Do not advertise wake without a valid ACPI wake contract. */
++    deviceCapabilities->DeviceWake = PowerDeviceUnspecified;
+ 
+     deviceCapabilities->DeviceD1 =
+         (deviceCapabilities->DeviceState[PowerSystemSleeping1] == PowerDeviceD1) ? TRUE : FALSE;
+@@ -403,10 +404,16 @@
+         (deviceCapabilities->DeviceState[PowerSystemSleeping2] == PowerDeviceD2) ? TRUE : FALSE;
+ 
+     deviceCapabilities->WakeFromD0 = FALSE;
+-    deviceCapabilities->WakeFromD1 = TRUE; //Yes we can
++    deviceCapabilities->WakeFromD1 = FALSE;
+     deviceCapabilities->WakeFromD2 = FALSE;
+     deviceCapabilities->WakeFromD3 = FALSE;
+ 
++    if (DeviceData->AcpiHandle && acpi_bus_can_wakeup(DeviceData->AcpiHandle))
++    {
++        deviceCapabilities->DeviceWake = PowerDeviceD1;
++        deviceCapabilities->WakeFromD1 = TRUE;
++    }
++
+     if (device)
+     {
+        deviceCapabilities->LockSupported = device->flags.lockable;
+--- /dev/null	2026-08-07 06:52:04.780259348 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/bus/acpi/include/release30_power.h	2026-08-21 11:06:25.245475141 +0000
+@@ -0,0 +1,71 @@
++/*
++ * Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
++ * Historical ReactOS credits are preserved in the ACPI driver sources.
++ */
++
++#ifndef REACTOS_RELEASE30_POWER_CONTRACT_H
++#define REACTOS_RELEASE30_POWER_CONTRACT_H
++
++#include <ntddk.h>
++#include <acpiioct.h>
++
++#define RELEASE30_POWER_CONTRACT_VERSION 1U
++
++/* These values describe requested transitions; they do not grant capability. */
++typedef enum _RELEASE30_POWER_TARGET
++{
++    Release30PowerWorking = 0,
++    Release30PowerS1,
++    Release30PowerS2,
++    Release30PowerS3,
++    Release30PowerS4,
++    Release30PowerS0ix,
++    Release30PowerS5
++} RELEASE30_POWER_TARGET;
++
++typedef struct _RELEASE30_POWER_CAPABILITIES
++{
++    ULONG Version;
++    BOOLEAN AcpiPresent;
++    BOOLEAN S3Advertised;
++    BOOLEAN S4Advertised;
++    BOOLEAN S0ixAdvertised;
++    BOOLEAN SystemTransitionInProgress;
++    SYSTEM_POWER_STATE CurrentSystemState;
++} RELEASE30_POWER_CAPABILITIES, *PRELEASE30_POWER_CAPABILITIES;
++
++typedef struct _RELEASE30_POWER_TRANSITION_RESULT
++{
++    RELEASE30_POWER_TARGET Target;
++    NTSTATUS Status;
++    BOOLEAN AcpiMethodInvoked;
++    BOOLEAN DevicesQuiesced;
++    BOOLEAN RollbackAttempted;
++} RELEASE30_POWER_TRANSITION_RESULT, *PRELEASE30_POWER_TRANSITION_RESULT;
++
++static __inline BOOLEAN
++Release30PowerTargetRequiresBackend(RELEASE30_POWER_TARGET Target)
++{
++    return Target == Release30PowerS1 ||
++           Target == Release30PowerS2 ||
++           Target == Release30PowerS3 ||
++           Target == Release30PowerS4 ||
++           Target == Release30PowerS0ix ||
++           Target == Release30PowerS5;
++}
++
++NTSTATUS
++NTAPI
++Release30PowerPrepareTarget(
++    _In_ RELEASE30_POWER_TARGET Target,
++    _Out_ PULONG AcpiState,
++    _Out_ PBOOLEAN InvokeAcpi);
++
++NTSTATUS
++NTAPI
++Release30PowerTranslateSystemState(
++    _In_ SYSTEM_POWER_STATE SystemState,
++    _Out_ PULONG AcpiState,
++    _Out_ PBOOLEAN InvokeAcpi);
++
++#endif /* REACTOS_RELEASE30_POWER_CONTRACT_H */
+--- /dev/null	2026-08-07 06:52:04.780259348 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/bus/acpi/release30_power.c	2026-08-21 11:06:33.992121287 +0000
+@@ -0,0 +1,106 @@
++/*
++ * Release 3.0 ACPI power-state boundary.
++ *
++ * This module translates WDM system states to ACPICA states. It deliberately
++ * does not emulate Modern Standby/S0ix: that state needs platform-specific
++ * firmware and device-runtime coordination not present in this tree.
++ *
++ * Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
++ */
++
++#include "precomp.h"
++#include "include/release30_power.h"
++
++NTSTATUS
++NTAPI
++Release30PowerPrepareTarget(
++    _In_ RELEASE30_POWER_TARGET Target,
++    _Out_ PULONG AcpiState,
++    _Out_ PBOOLEAN InvokeAcpi)
++{
++    if (!AcpiState || !InvokeAcpi)
++        return STATUS_INVALID_PARAMETER;
++
++    *AcpiState = ACPI_STATE_UNKNOWN;
++    *InvokeAcpi = FALSE;
++
++    switch (Target)
++    {
++        case Release30PowerWorking:
++            return STATUS_SUCCESS;
++
++        case Release30PowerS1:
++            *AcpiState = ACPI_STATE_S1;
++            *InvokeAcpi = TRUE;
++            return STATUS_SUCCESS;
++
++        case Release30PowerS2:
++            *AcpiState = ACPI_STATE_S2;
++            *InvokeAcpi = TRUE;
++            return STATUS_SUCCESS;
++
++        case Release30PowerS3:
++            *AcpiState = ACPI_STATE_S3;
++            *InvokeAcpi = TRUE;
++            return STATUS_SUCCESS;
++
++        case Release30PowerS4:
++            *AcpiState = ACPI_STATE_S4;
++            *InvokeAcpi = TRUE;
++            return STATUS_SUCCESS;
++
++        case Release30PowerS5:
++            *AcpiState = ACPI_STATE_S5;
++            *InvokeAcpi = TRUE;
++            return STATUS_SUCCESS;
++
++        case Release30PowerS0ix:
++            /* No STATUS_SUCCESS fallback for an unimplemented sleep model. */
++            return STATUS_NOT_SUPPORTED;
++
++        default:
++            return STATUS_INVALID_PARAMETER;
++    }
++}
++
++NTSTATUS
++NTAPI
++Release30PowerTranslateSystemState(
++    _In_ SYSTEM_POWER_STATE SystemState,
++    _Out_ PULONG AcpiState,
++    _Out_ PBOOLEAN InvokeAcpi)
++{
++    RELEASE30_POWER_TARGET Target;
++
++    switch (SystemState)
++    {
++        case PowerSystemWorking:
++            Target = Release30PowerWorking;
++            break;
++
++        case PowerSystemSleeping1:
++            Target = Release30PowerS1;
++            break;
++
++        case PowerSystemSleeping2:
++            Target = Release30PowerS2;
++            break;
++
++        case PowerSystemSleeping3:
++            Target = Release30PowerS3;
++            break;
++
++        case PowerSystemHibernate:
++            Target = Release30PowerS4;
++            break;
++
++        case PowerSystemShutdown:
++            Target = Release30PowerS5;
++            break;
++
++        default:
++            return STATUS_NOT_SUPPORTED;
++    }
++
++    return Release30PowerPrepareTarget(Target, AcpiState, InvokeAcpi);
++}
+--- /home/ubuntu/work/reactos-audit/guide-final/baseline-reactos/reactos-master/drivers/filesystems/CMakeLists.txt	2026-08-19 20:55:52.000000000 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/filesystems/CMakeLists.txt	2026-08-21 11:07:50.945356796 +0000
+@@ -1,4 +1,5 @@
+ 
++# Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
+ add_subdirectory(btrfs)
+ add_subdirectory(cdfs)
+ add_subdirectory(ext2)
+@@ -9,5 +10,6 @@
+ add_subdirectory(nfs)
+ add_subdirectory(npfs)
+ add_subdirectory(ntfs)
++add_subdirectory(exfat)
+ add_subdirectory(udfs)
+ add_subdirectory(vfatfs)
+--- /home/ubuntu/work/reactos-audit/guide-final/baseline-reactos/reactos-master/drivers/filesystems/ntfs/ntfs.c	2026-08-19 20:55:52.000000000 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/filesystems/ntfs/ntfs.c	2026-08-21 11:00:11.994621335 +0000
+@@ -24,6 +24,8 @@
+  *                   Pierre Schweitzer
+  */
+ 
++/* Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>. */
++
+ /* INCLUDES *****************************************************************/
+ 
+ #include "ntfs.h"
+@@ -97,7 +99,8 @@
+         UCHAR Buffer[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(ULONG)];
+         PKEY_VALUE_PARTIAL_INFORMATION Value = (PKEY_VALUE_PARTIAL_INFORMATION)Buffer;
+         ULONG ValueLength = sizeof(Buffer);
+-        ULONG ResultLength;
++        ULONG ResultLength = 0;
++        ULONG EnableExperimentalWrite = 0;
+ 
+         RtlInitUnicodeString(&ValueName, L"MyDataDoesNotMatterSoEnableExperimentalWriteSupportForEveryNTFSVolume");
+ 
+@@ -108,10 +111,17 @@
+                                  ValueLength,
+                                  &ResultLength);
+ 
+-        if (NT_SUCCESS(Status) && Value->Data[0] == TRUE)
++        if (NT_SUCCESS(Status) &&
++            ResultLength >= FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data) + sizeof(ULONG) &&
++            Value->Type == REG_DWORD &&
++            Value->DataLength >= sizeof(ULONG))
+         {
+-            DPRINT1("\tEnabling write support on ALL NTFS volumes!\n");
+-            NtfsGlobalData->EnableWriteSupport = TRUE;
++            RtlCopyMemory(&EnableExperimentalWrite, Value->Data, sizeof(EnableExperimentalWrite));
++            if (EnableExperimentalWrite == 1)
++            {
++                DPRINT1("\tEnabling EXPERIMENTAL write support on ALL NTFS volumes!\n");
++                NtfsGlobalData->EnableWriteSupport = TRUE;
++            }
+         }
+ 
+         ZwClose(DriverKey);
+--- /dev/null	2026-08-07 06:52:04.780259348 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/filesystems/exfat/CMakeLists.txt	2026-08-21 11:01:22.290059883 +0000
+@@ -0,0 +1,12 @@
++# Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
++# The driver is an isolated recognition boundary; it is not boot-loaded.
++
++list(APPEND SOURCE
++    exfat.c
++    exfat.h)
++
++add_library(exfat MODULE ${SOURCE} exfat.rc)
++set_module_type(exfat kernelmodedriver)
++add_importlibs(exfat ntoskrnl hal)
++add_pch(exfat exfat.h SOURCE)
++# Deliberately not added to the ISO: mount/write support is not promoted yet.
+--- /dev/null	2026-08-07 06:52:04.780259348 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/filesystems/exfat/exfat.c	2026-08-21 11:00:50.917655528 +0000
+@@ -0,0 +1,222 @@
++/*
++ * ReactOS exFAT filesystem boundary.
++ *
++ * This file intentionally implements recognition and contract validation only.
++ * It does not mount, write, journal, or expose fabricated filesystem data.
++ *
++ * Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
++ */
++
++#include "exfat.h"
++
++#define NDEBUG
++#include <debug.h>
++
++static
++NTSTATUS
++ExfatCompleteIrp(
++    _In_ PIRP Irp,
++    _In_ NTSTATUS Status)
++{
++    if (!Irp)
++        return STATUS_INVALID_PARAMETER;
++
++    Irp->IoStatus.Status = Status;
++    Irp->IoStatus.Information = 0;
++    IoCompleteRequest(Irp, IO_NO_INCREMENT);
++    return Status;
++}
++
++BOOLEAN
++ExfatRelease30ValidateBootSector(
++    _In_reads_bytes_(BufferLength) const UCHAR *Buffer,
++    _In_ ULONG BufferLength)
++{
++    EXFAT_BOOT_SECTOR BootSector;
++    ULONG BytesPerSector;
++    ULONG SectorsPerCluster;
++    ULONGLONG ClusterHeapEnd;
++    ULONGLONG FatEnd;
++
++    if (!Buffer || BufferLength < sizeof(BootSector))
++        return FALSE;
++
++    RtlCopyMemory(&BootSector, Buffer, sizeof(BootSector));
++
++    if (RtlCompareMemory(BootSector.FileSystemName, "EXFAT   ", 8) != 8 ||
++        BootSector.BootSignature != EXFAT_RELEASE30_BOOT_SIGNATURE ||
++        BootSector.NumberOfFats < 1 || BootSector.NumberOfFats > 2 ||
++        BootSector.VolumeLength == 0 || BootSector.ClusterCount == 0 ||
++        BootSector.FirstClusterOfRootDirectory < 2)
++    {
++        return FALSE;
++    }
++
++    if (BootSector.BytesPerSectorShift < 9 ||
++        BootSector.BytesPerSectorShift > 12 ||
++        BootSector.SectorsPerClusterShift > 25)
++    {
++        return FALSE;
++    }
++
++    BytesPerSector = 1UL << BootSector.BytesPerSectorShift;
++    SectorsPerCluster = 1UL << BootSector.SectorsPerClusterShift;
++
++    if (!ExfatRelease30IsPowerOfTwo(BytesPerSector) ||
++        BootSector.FirstClusterOfRootDirectory > BootSector.ClusterCount + 1)
++    {
++        return FALSE;
++    }
++
++    FatEnd = (ULONGLONG)BootSector.FatOffset + BootSector.FatLength;
++    ClusterHeapEnd = (ULONGLONG)BootSector.ClusterHeapOffset +
++                     ((ULONGLONG)BootSector.ClusterCount * SectorsPerCluster);
++
++    if (BootSector.FatLength == 0 ||
++        FatEnd > BootSector.ClusterHeapOffset ||
++        BootSector.ClusterHeapOffset >= BootSector.VolumeLength ||
++        ClusterHeapEnd > BootSector.VolumeLength ||
++        BootSector.PercentInUse > 100)
++    {
++        return FALSE;
++    }
++
++    return TRUE;
++}
++
++NTSTATUS
++ExfatRelease30BuildVolumeContract(
++    _In_reads_bytes_(BufferLength) const UCHAR *Buffer,
++    _In_ ULONG BufferLength,
++    _Out_ PEXFAT_VOLUME_CONTRACT Contract)
++{
++    EXFAT_BOOT_SECTOR BootSector;
++    ULONG BytesPerSector;
++    ULONG SectorsPerCluster;
++    ULONGLONG ClusterHeapEnd;
++    ULONGLONG FatEnd;
++
++    if (!Contract)
++        return STATUS_INVALID_PARAMETER;
++
++    RtlZeroMemory(Contract, sizeof(*Contract));
++
++    if (!Buffer || BufferLength < sizeof(BootSector) ||
++        !ExfatRelease30ValidateBootSector(Buffer, BufferLength))
++    {
++        return STATUS_UNRECOGNIZED_VOLUME;
++    }
++
++    RtlCopyMemory(&BootSector, Buffer, sizeof(BootSector));
++    BytesPerSector = 1UL << BootSector.BytesPerSectorShift;
++    SectorsPerCluster = 1UL << BootSector.SectorsPerClusterShift;
++    FatEnd = (ULONGLONG)BootSector.FatOffset + BootSector.FatLength;
++    ClusterHeapEnd = (ULONGLONG)BootSector.ClusterHeapOffset +
++                     ((ULONGLONG)BootSector.ClusterCount * SectorsPerCluster);
++
++    if (FatEnd > BootSector.ClusterHeapOffset ||
++        ClusterHeapEnd > BootSector.VolumeLength)
++    {
++        return STATUS_FILE_CORRUPT_ERROR;
++    }
++
++    Contract->BytesPerSector = BytesPerSector;
++    Contract->SectorsPerCluster = SectorsPerCluster;
++    Contract->PartitionOffset = BootSector.PartitionOffset;
++    Contract->VolumeLength = BootSector.VolumeLength;
++    Contract->FatOffset = BootSector.FatOffset;
++    Contract->FatLength = BootSector.FatLength;
++    Contract->ClusterHeapOffset = BootSector.ClusterHeapOffset;
++    Contract->ClusterCount = BootSector.ClusterCount;
++    Contract->RootDirectoryCluster = BootSector.FirstClusterOfRootDirectory;
++    Contract->ReadOnly = TRUE;
++    Contract->Mounted = FALSE;
++
++    return STATUS_SUCCESS;
++}
++
++static
++NTSTATUS
++NTAPI
++ExfatDispatch(
++    _In_ PDEVICE_OBJECT DeviceObject,
++    _In_ PIRP Irp)
++{
++    UNREFERENCED_PARAMETER(DeviceObject);
++
++    return ExfatCompleteIrp(Irp, STATUS_NOT_SUPPORTED);
++}
++
++static
++NTSTATUS
++NTAPI
++ExfatFileSystemControl(
++    _In_ PDEVICE_OBJECT DeviceObject,
++    _In_ PIRP Irp)
++{
++    PIO_STACK_LOCATION Stack;
++
++    UNREFERENCED_PARAMETER(DeviceObject);
++
++    if (!Irp)
++        return STATUS_INVALID_PARAMETER;
++
++    Stack = IoGetCurrentIrpStackLocation(Irp);
++    if (Stack && Stack->MinorFunction == IRP_MN_MOUNT_VOLUME)
++    {
++        /* Recognition is available to offline callers; mounting is not. */
++        return ExfatCompleteIrp(Irp, STATUS_UNRECOGNIZED_VOLUME);
++    }
++
++    return ExfatCompleteIrp(Irp, STATUS_INVALID_DEVICE_REQUEST);
++}
++
++static
++VOID
++NTAPI
++ExfatUnload(
++    _In_ PDRIVER_OBJECT DriverObject)
++{
++    UNREFERENCED_PARAMETER(DriverObject);
++    /* The boundary is not registered in the default boot path. */
++}
++
++CODE_SEG("INIT")
++NTSTATUS
++NTAPI
++DriverEntry(
++    _In_ PDRIVER_OBJECT DriverObject,
++    _In_ PUNICODE_STRING RegistryPath)
++{
++    UNICODE_STRING DeviceName = RTL_CONSTANT_STRING(L"\\ExFat");
++    PDEVICE_OBJECT DeviceObject;
++    NTSTATUS Status;
++    ULONG Index;
++
++    UNREFERENCED_PARAMETER(RegistryPath);
++
++    if (!DriverObject)
++        return STATUS_INVALID_PARAMETER;
++
++    Status = IoCreateDevice(DriverObject,
++                            0,
++                            &DeviceName,
++                            FILE_DEVICE_DISK_FILE_SYSTEM,
++                            0,
++                            FALSE,
++                            &DeviceObject);
++    if (!NT_SUCCESS(Status))
++        return Status;
++
++    for (Index = 0; Index <= IRP_MJ_MAXIMUM_FUNCTION; ++Index)
++        DriverObject->MajorFunction[Index] = ExfatDispatch;
++
++    DriverObject->MajorFunction[IRP_MJ_FILE_SYSTEM_CONTROL] = ExfatFileSystemControl;
++    DriverObject->DriverUnload = ExfatUnload;
++    DeviceObject->Flags |= DO_DIRECT_IO;
++    IoRegisterFileSystem(DeviceObject);
++    DeviceObject->Flags &= ~DO_DEVICE_INITIALIZING;
++
++    DPRINT1("exfat.sys Release 3.0 boundary loaded; mount/write support remains disabled\n");
++    return STATUS_SUCCESS;
++}
+--- /dev/null	2026-08-07 06:52:04.780259348 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/filesystems/exfat/exfat.h	2026-08-21 10:59:09.379889519 +0000
+@@ -0,0 +1,85 @@
++/*
++ * Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
++ * Historical ReactOS credits are preserved in surrounding filesystem code.
++ */
++
++#ifndef REACTOS_EXFAT_RELEASE30_H
++#define REACTOS_EXFAT_RELEASE30_H
++
++#include <ntifs.h>
++
++#define EXFAT_RELEASE30_SIGNATURE 0x54414658U /* 'XFAT' */
++#define EXFAT_RELEASE30_BOOT_SIGNATURE 0xAA55U
++#define EXFAT_RELEASE30_MAX_SECTOR_SIZE 4096U
++#define EXFAT_RELEASE30_MIN_SECTOR_SIZE 512U
++#define EXFAT_RELEASE30_MAX_NAME_LENGTH 255U
++
++#define EXFAT_ENTRY_UNUSED 0x00U
++#define EXFAT_ENTRY_END 0x00U
++#define EXFAT_ENTRY_BITMAP 0x81U
++#define EXFAT_ENTRY_UPCASE 0x82U
++#define EXFAT_ENTRY_VOLUME_LABEL 0x83U
++#define EXFAT_ENTRY_FILE 0x85U
++#define EXFAT_ENTRY_STREAM 0xC0U
++#define EXFAT_ENTRY_NAME 0xC1U
++
++#include <pshpack1.h>
++typedef struct _EXFAT_BOOT_SECTOR
++{
++    UCHAR JumpBoot[3];
++    UCHAR FileSystemName[8];
++    UCHAR MustBeZero[53];
++    ULONGLONG PartitionOffset;
++    ULONGLONG VolumeLength;
++    ULONG FatOffset;
++    ULONG FatLength;
++    ULONG ClusterHeapOffset;
++    ULONG ClusterCount;
++    ULONG FirstClusterOfRootDirectory;
++    ULONG VolumeSerialNumber;
++    USHORT FileSystemRevision;
++    USHORT VolumeFlags;
++    UCHAR BytesPerSectorShift;
++    UCHAR SectorsPerClusterShift;
++    UCHAR NumberOfFats;
++    UCHAR DriveSelect;
++    UCHAR PercentInUse;
++    UCHAR Reserved[7];
++    UCHAR BootCode[390];
++    USHORT BootSignature;
++} EXFAT_BOOT_SECTOR, *PEXFAT_BOOT_SECTOR;
++#include <poppack.h>
++
++/* The implementation must validate every byte range before using these fields. */
++typedef struct _EXFAT_VOLUME_CONTRACT
++{
++    ULONG BytesPerSector;
++    ULONG SectorsPerCluster;
++    ULONGLONG PartitionOffset;
++    ULONGLONG VolumeLength;
++    ULONG FatOffset;
++    ULONG FatLength;
++    ULONG ClusterHeapOffset;
++    ULONG ClusterCount;
++    ULONG RootDirectoryCluster;
++    BOOLEAN ReadOnly;
++    BOOLEAN Mounted;
++} EXFAT_VOLUME_CONTRACT, *PEXFAT_VOLUME_CONTRACT;
++
++typedef enum _EXFAT_MOUNT_STATE
++{
++    ExfatMountUninitialized = 0,
++    ExfatMountValidated,
++    ExfatMountReadOnly,
++    ExfatMountRejected
++} EXFAT_MOUNT_STATE;
++
++static __inline BOOLEAN
++ExfatRelease30IsPowerOfTwo(ULONG Value)
++{
++    return Value >= EXFAT_RELEASE30_MIN_SECTOR_SIZE &&
++           Value <= EXFAT_RELEASE30_MAX_SECTOR_SIZE &&
++           (Value & (Value - 1U)) == 0;
++}
++
++#endif /* REACTOS_EXFAT_RELEASE30_H */
+--- /dev/null	2026-08-07 06:52:04.780259348 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/filesystems/exfat/exfat.rc	2026-08-21 11:09:15.963933489 +0000
+@@ -0,0 +1,6 @@
++/* Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>. */
++#define REACTOS_VERSION_DLL
++#define REACTOS_STR_FILE_DESCRIPTION  "exFAT recognition boundary"
++#define REACTOS_STR_INTERNAL_NAME     "exfat"
++#define REACTOS_STR_ORIGINAL_FILENAME "exfat.sys"
++#include <reactos/version.rc>
+--- /home/ubuntu/work/reactos-audit/guide-final/baseline-reactos/reactos-master/drivers/hid/CMakeLists.txt	2026-08-19 20:55:52.000000000 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/hid/CMakeLists.txt	2026-08-21 11:07:57.012349765 +0000
+@@ -1,5 +1,7 @@
++# Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
+ add_subdirectory(hidclass)
+ add_subdirectory(hidparse)
+ add_subdirectory(hidusb)
++add_subdirectory(hidi2c)
+ add_subdirectory(kbdhid)
+ add_subdirectory(mouhid)
+--- /dev/null	2026-08-07 06:52:04.780259348 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/hid/hidi2c/CMakeLists.txt	2026-08-21 11:03:27.475364103 +0000
+@@ -0,0 +1,11 @@
++# Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
++# No INF or ISO registration: a real I2C transport backend is still required.
++
++list(APPEND SOURCE
++    hidi2c.c
++    hidi2c.h)
++
++add_library(hidi2c MODULE ${SOURCE} hidi2c.rc)
++set_module_type(hidi2c kernelmodedriver)
++add_importlibs(hidi2c ntoskrnl hal)
++add_pch(hidi2c hidi2c.h SOURCE)
+--- /dev/null	2026-08-07 06:52:04.780259348 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/hid/hidi2c/hidi2c.c	2026-08-21 11:03:20.625276552 +0000
+@@ -0,0 +1,28 @@
++/*
++ * ReactOS HID over I2C boundary.
++ *
++ * The transport contract is validated in hidi2c.h, but this driver does not
++ * claim hardware support until an I2C bus backend, descriptor reads and report
++ * completion path are available.
++ *
++ * Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
++ */
++
++#include "hidi2c.h"
++
++#define NDEBUG
++#include <debug.h>
++
++CODE_SEG("INIT")
++NTSTATUS
++NTAPI
++DriverEntry(
++    _In_ PDRIVER_OBJECT DriverObject,
++    _In_ PUNICODE_STRING RegistryPath)
++{
++    UNREFERENCED_PARAMETER(DriverObject);
++    UNREFERENCED_PARAMETER(RegistryPath);
++
++    DPRINT1("hidi2c.sys Release 3.0 boundary is not promoted without an I2C backend\n");
++    return STATUS_NOT_SUPPORTED;
++}
+--- /dev/null	2026-08-07 06:52:04.780259348 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/hid/hidi2c/hidi2c.h	2026-08-21 10:59:25.954899774 +0000
+@@ -0,0 +1,90 @@
++/*
++ * Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
++ * Historical ReactOS HID parser and class-driver credits are preserved.
++ */
++
++#ifndef REACTOS_RELEASE30_HIDI2C_CONTRACT_H
++#define REACTOS_RELEASE30_HIDI2C_CONTRACT_H
++
++#include <ntddk.h>
++#include <hidport.h>
++
++#define HIDI2C_RELEASE30_MAX_DESCRIPTOR_LENGTH 4096U
++#define HIDI2C_RELEASE30_MAX_REPORT_LENGTH 4096U
++#define HIDI2C_RELEASE30_MIN_REGISTER_LENGTH 2U
++
++#include <pshpack1.h>
++typedef struct _HIDI2C_DESCRIPTOR
++{
++    USHORT Length;
++    USHORT BcdVersion;
++    USHORT ReportDescriptorLength;
++    USHORT ReportDescriptorRegister;
++    USHORT InputRegister;
++    USHORT MaxInputLength;
++    USHORT OutputRegister;
++    USHORT MaxOutputLength;
++    USHORT CommandRegister;
++    USHORT DataRegister;
++    USHORT VendorId;
++    USHORT ProductId;
++    USHORT VersionId;
++} HIDI2C_DESCRIPTOR, *PHIDI2C_DESCRIPTOR;
++#include <poppack.h>
++
++typedef struct _HIDI2C_REPORT_BUFFER
++{
++    ULONG Capacity;
++    ULONG Length;
++    UCHAR Data[1];
++} HIDI2C_REPORT_BUFFER, *PHIDI2C_REPORT_BUFFER;
++
++typedef enum _HIDI2C_TRANSPORT_STATE
++{
++    Hidi2cTransportUninitialized = 0,
++    Hidi2cTransportProbing,
++    Hidi2cTransportReady,
++    Hidi2cTransportFailed,
++    Hidi2cTransportStopped
++} HIDI2C_TRANSPORT_STATE;
++
++static __inline BOOLEAN
++Hidi2cRelease30DescriptorIsValid(const HIDI2C_DESCRIPTOR *Descriptor,
++                                 ULONG BufferLength)
++{
++    if (!Descriptor || BufferLength < HIDI2C_RELEASE30_MIN_REGISTER_LENGTH)
++        return FALSE;
++
++    if (Descriptor->Length < sizeof(HIDI2C_DESCRIPTOR) ||
++        Descriptor->Length > BufferLength ||
++        Descriptor->Length > HIDI2C_RELEASE30_MAX_DESCRIPTOR_LENGTH)
++        return FALSE;
++
++    if (Descriptor->ReportDescriptorLength == 0 ||
++        Descriptor->ReportDescriptorLength > HIDI2C_RELEASE30_MAX_DESCRIPTOR_LENGTH ||
++        Descriptor->MaxInputLength > HIDI2C_RELEASE30_MAX_REPORT_LENGTH ||
++        Descriptor->MaxOutputLength > HIDI2C_RELEASE30_MAX_REPORT_LENGTH)
++        return FALSE;
++
++    if (Descriptor->InputRegister == 0 || Descriptor->CommandRegister == 0)
++        return FALSE;
++
++    return TRUE;
++}
++
++static __inline BOOLEAN
++Hidi2cRelease30ReportFits(const HIDI2C_REPORT_BUFFER *Buffer,
++                          ULONG BufferLength)
++{
++    if (!Buffer || BufferLength < FIELD_OFFSET(HIDI2C_REPORT_BUFFER, Data))
++        return FALSE;
++
++    if (Buffer->Capacity > HIDI2C_RELEASE30_MAX_REPORT_LENGTH ||
++        Buffer->Length > Buffer->Capacity ||
++        Buffer->Length > BufferLength - FIELD_OFFSET(HIDI2C_REPORT_BUFFER, Data))
++        return FALSE;
++
++    return TRUE;
++}
++
++#endif /* REACTOS_RELEASE30_HIDI2C_CONTRACT_H */
+--- /dev/null	2026-08-07 06:52:04.780259348 +0000
++++ /home/ubuntu/work/reactos-audit/reactos-zip/reactos-master/drivers/hid/hidi2c/hidi2c.rc	2026-08-21 11:09:21.360367854 +0000
+@@ -0,0 +1,6 @@
++/* Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>. */
++#define REACTOS_VERSION_DLL
++#define REACTOS_STR_FILE_DESCRIPTION  "HID over I2C boundary"
++#define REACTOS_STR_INTERNAL_NAME     "hidi2c"
++#define REACTOS_STR_ORIGINAL_FILENAME "hidi2c.sys"
++#include <reactos/version.rc>
