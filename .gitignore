@@ -1,12 +1,12 @@
-documentos-originais/
+# Pacotes e arquivos grandes
 *.zip
 *.tar.gz
 *.7z
 *.iso
 *.tmp
-# Arquivos grandes / pacotes de distribuição
-*.zip
-*.tar.gz
 
 # Documentos Word originais
 *.docx
+
+# Arquivos originais/documentação de trabalho
+documentos-originais/
