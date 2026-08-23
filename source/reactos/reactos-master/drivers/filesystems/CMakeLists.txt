@@ -1,0 +1,15 @@
+
+# Release 3.0 contribution by Liandro Lopes <anjoleandrolopes@gmail.com>.
+add_subdirectory(btrfs)
+add_subdirectory(cdfs)
+add_subdirectory(ext2)
+add_subdirectory(fastfat)
+add_subdirectory(fs_rec)
+add_subdirectory(msfs)
+add_subdirectory(mup)
+add_subdirectory(nfs)
+add_subdirectory(npfs)
+add_subdirectory(ntfs)
+add_subdirectory(exfat)
+add_subdirectory(udfs)
+add_subdirectory(vfatfs)
