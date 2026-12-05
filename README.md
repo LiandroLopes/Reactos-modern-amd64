@@ -64,13 +64,11 @@ ReactOS-modern-amd64/
 
 ├── LICENSE \# Notificação de licença unificada (GPL/LGPL/BSD)
 
-├── CHANGELOG.md \# Histórico consolidado de alterações (Releases 1.0 a
-3.1)
+├── CHANGELOG.md \# Histórico consolidado de alterações (Releases 1.0 a 3.1)
 
 ├── source/
 
 │ └── reactos/ \# Código-fonte oficial completo
-(reactos-nt10-amd64-release31-source.tar.gz)
 
 ├── patches/
 
@@ -88,37 +86,15 @@ ReactOS-modern-amd64/
 
 ├── docs/
 
-│ ├── pt/ \# Documentação técnica em Português
+│ └── pt/ \# Documentação técnica em Português
 
-│ │ ├── architecture/ \# Arquitetura NT 10.0 / AMD64
+│ ├── architecture/ \# Arquitetura NT 10.0 / AMD64
 
-│ │ ├── reports/ \# Relatórios consolidados e técnicos
+│ ├── reports/ \# Relatórios consolidados e técnicos
 
-│ │ ├── audits/ \# Auditorias de segurança e hardening
+│ ├── audits/ \# Auditorias de segurança e hardening
 
-│ │ ├── releases/ \# Manifestos e changelogs
-
-│ │ ├── guides/ \# Guias de comandos Git e fluxo de trabalho
-
-│ │ ├── LICENSE_REVIEW.md \# Revisão de conformidade de licenças
-
-│ │ └── ORGANIZATION_REPORT.md \# Relatório detalhado da reorganização
-
-│ └── en/ \# Technical Documentation in English
-
-│ ├── architecture/ \# NT 10.0 / AMD64 Architecture Specs
-
-│ ├── reports/ \# Consolidated Technical Reports
-
-│ ├── audits/ \# Security Audits & Diagnostic Reports
-
-│ ├── releases/ \# Manifests & Release Notes
-
-│ ├── guides/ \# Git & GitHub Workflow Guides
-
-│ ├── LICENSE_REVIEW.md \# License Compliance Review
-
-│ └── ORGANIZATION_REPORT.md \# Reorganization Audit Report
+│ └── releases/ \# Manifestos e changelogs
 
 ├── build/
 
@@ -131,10 +107,6 @@ ReactOS-modern-amd64/
 ├── scripts/ \# Scripts auxiliares e scaffolds de contratos
 
 └── archive/
-
-├── duplicates/ \# Registro de instâncias redundantes unificadas
-
-├── old_versions/ \# Pacotes e backups de releases anteriores
 
 └── unidentified/ \# Registros intermediários e notas de desenvolvimento
 
